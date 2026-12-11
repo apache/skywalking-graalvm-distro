@@ -103,7 +103,7 @@ class MeterSystemCreateTest {
     void aMetricTheStorageRefusesToReshapeIsLeftUncreated() throws Exception {
         doAnswer(invocation -> {
             invocation.<StorageManipulationOpt>getArgument(3).recordOutcome(
-                "measure", metric, StorageManipulationOpt.Outcome.SKIPPED_SHAPE_MISMATCH, "another shape");
+                "measure", metric, StorageManipulationOpt.Outcome.BOOT_REFUSED_BREAKING_CHANGE, "another shape");
             return null;
         }).when(streams).create(any(), any(StreamDefinition.class), any(), any(StorageManipulationOpt.class));
         final MeterSystem meterSystem = new MeterSystem(null);

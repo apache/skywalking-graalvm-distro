@@ -102,7 +102,7 @@ public class MeterSystem implements Service {
                                         String functionName,
                                         ScopeType type,
                                         Class<T> dataType) throws IllegalArgumentException {
-        final StorageManipulationOpt opt = StorageManipulationOpt.schemaCreateIfAbsent();
+        final StorageManipulationOpt opt = StorageManipulationOpt.bootInstall();
         final Class<? extends AcceptableValue> meterFunction = functionRegister.get(functionName);
 
         if (meterFunction == null) {
@@ -181,6 +181,7 @@ public class MeterSystem implements Service {
 
             log.debug("Generate metrics class, " + targetClass.getName());
 
+            final int outcomesBefore = opt.getOutcomes().size();
             MetricsStreamProcessor.getInstance().create(
                 manager,
                 new StreamDefinition(
@@ -188,7 +189,7 @@ public class MeterSystem implements Service {
                 (Class<? extends Metrics>) targetClass,
                 opt
             );
-            if (opt.hasShapeMismatch()) {
+            if (opt.firstBootRefusalSince(outcomesBefore) != null) {
                 meterPrototypes.remove(metricsName);
             }
         } catch (ReflectiveOperationException | StorageException e) {
