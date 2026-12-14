@@ -513,9 +513,6 @@ public class YamlConfigLoaderUtils {
             final String key = (String) propertyNames.nextElement();
             final Object value = src.get(key);
             switch (key) {
-                case "OTLP_TRACES_LIST_RESULT_TAGS":
-                    ConfigFieldValues.setByField(cfg, "OTLP_TRACES_LIST_RESULT_TAGS", value);
-                    break;
                 case "SKYWALKING_TRACES_LIST_RESULT_TAGS":
                     ConfigFieldValues.setByField(cfg, "SKYWALKING_TRACES_LIST_RESULT_TAGS", value);
                     break;
@@ -533,9 +530,6 @@ public class YamlConfigLoaderUtils {
                     break;
                 case "lookback":
                     cfg.setLookback(ConfigFieldValues.longValue(value, "org.apache.skywalking.oap.query.traceql.TraceQLConfig.lookback"));
-                    break;
-                case "otlpTracesListResultTags":
-                    cfg.setOtlpTracesListResultTags(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.traceql.TraceQLConfig.otlpTracesListResultTags"));
                     break;
                 case "restAcceptQueueSize":
                     cfg.setRestAcceptQueueSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.query.traceql.TraceQLConfig.restAcceptQueueSize"));
@@ -1683,6 +1677,9 @@ public class YamlConfigLoaderUtils {
                     break;
                 case "otlpTraceStorage":
                     cfg.setOtlpTraceStorage(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.otel.OtelMetricReceiverConfig.otlpTraceStorage"));
+                    break;
+                case "otlpTracesListResultTags":
+                    cfg.setOtlpTracesListResultTags(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.otel.OtelMetricReceiverConfig.otlpTracesListResultTags"));
                     break;
                 default:
                     log.warn("{} setting is not supported in {} provider of {} module",

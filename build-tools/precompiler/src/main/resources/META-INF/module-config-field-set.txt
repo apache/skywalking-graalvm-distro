@@ -1,5 +1,4 @@
 org.apache.skywalking.oap.log.analyzer.v2.provider.LogAnalyzerModuleConfig#meterConfigs
-org.apache.skywalking.oap.query.traceql.TraceQLConfig#OTLP_TRACES_LIST_RESULT_TAGS static final
 org.apache.skywalking.oap.query.traceql.TraceQLConfig#SKYWALKING_TRACES_LIST_RESULT_TAGS static final
 org.apache.skywalking.oap.query.traceql.TraceQLConfig#ZIPKIN_TRACES_LIST_RESULT_TAGS static final
 org.apache.skywalking.oap.server.analyzer.provider.AnalyzerModuleConfig#configPath final

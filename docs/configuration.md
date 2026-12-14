@@ -479,6 +479,7 @@ No additional settings.
 | otlpServiceGroupKeys | `SW_OTEL_RECEIVER_OTLP_SERVICE_GROUP` | *(empty)* |
 | otlpLogSearchableTags | `SW_OTEL_LOG_SEARCHABLE_TAG_KEYS` | `level,severity,ai_route_type` (OTLP logs; empty uses core `searchableLogsTags`) |
 | otlpTraceSearchableTags | `SW_OTEL_TRACE_SEARCHABLE_TAG_KEYS` | `resource.deployment.environment.name,...,span.peer.service` (see `application.yml`) |
+| otlpTracesListResultTags | `SW_TRACEQL_OTLP_TRACES_LIST_RESULT_TAGS` | `span.http.request.method,span.http.response.status_code` (scoped keys the span's compact copy keeps for the TraceQL trace list, besides `otlpTraceSearchableTags`) |
 | otlpTraceSampleRate | `SW_OTEL_TRACE_SAMPLE_RATE` | `10000` |
 | otlpTraceMaxSpansPerSecond | `SW_OTEL_TRACE_MAX_SPANS_PER_SECOND` | `0` |
 
@@ -636,7 +637,6 @@ Set `SW_QUERY_ZIPKIN=default` to enable.
 | lookback | `SW_TRACEQL_LOOKBACK` | `86400000` |
 | zipkinTracesListResultTags | `SW_TRACEQL_ZIPKIN_TRACES_LIST_RESULT_TAGS` | `http.method,error` |
 | skywalkingTracesListResultTags | `SW_TRACEQL_SKYWALKING_TRACES_LIST_RESULT_TAGS` | `http.method,http.status_code,rpc.status_code,db.type,db.instance,mq.queue,mq.topic,mq.broker` |
-| otlpTracesListResultTags | `SW_TRACEQL_OTLP_TRACES_LIST_RESULT_TAGS` | `http.request.method,http.response.status_code` |
 
 ---
 
