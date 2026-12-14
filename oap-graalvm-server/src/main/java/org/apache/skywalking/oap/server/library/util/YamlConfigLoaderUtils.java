@@ -352,6 +352,9 @@ public class YamlConfigLoaderUtils {
                 case "maxQueryComplexity":
                     cfg.setMaxQueryComplexity(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.query.graphql.GraphQLQueryConfig.maxQueryComplexity"));
                     break;
+                case "queryTimeout":
+                    cfg.setQueryTimeout(ConfigFieldValues.longValue(value, "org.apache.skywalking.oap.query.graphql.GraphQLQueryConfig.queryTimeout"));
+                    break;
                 default:
                     log.warn("{} setting is not supported in {} provider of {} module",
                         key, providerName, moduleName);
