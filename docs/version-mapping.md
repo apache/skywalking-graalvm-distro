@@ -8,7 +8,7 @@ Otherwise, it is shown as `{commit-id}-SNAPSHOT` indicating a development build 
 <!-- DOC-CHECK: version-mapping-table -->
 | Distro Version | Apache SkyWalking Version |
 |---|---|
-| 0.6.0-SNAPSHOT (dev) | `765a0e2ef24d`-SNAPSHOT |
+| 0.6.0-SNAPSHOT (dev) | `48b55f8ee8ea`-SNAPSHOT |
 | 0.5.0 | 11.1.0 |
 | 0.4.0 | 11.0.0 |
 | 0.3.0 | 10.4.0 |

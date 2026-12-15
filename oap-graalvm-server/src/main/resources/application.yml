@@ -337,6 +337,7 @@ query:
     enableLogTestTool: ${SW_QUERY_GRAPHQL_ENABLE_LOG_TEST_TOOL:false}
     maxQueryComplexity: ${SW_QUERY_MAX_QUERY_COMPLEXITY:3000}
     enableOnDemandPodLog: ${SW_ENABLE_ON_DEMAND_POD_LOG:false}
+    queryTimeout: ${SW_QUERY_GRAPHQL_QUERY_TIMEOUT:-1}
 
 query-zipkin:
   selector: ${SW_QUERY_ZIPKIN:-}

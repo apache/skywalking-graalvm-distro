@@ -567,6 +567,7 @@ firewalled and given TLS apart from the ports agents report to.
 | maxQueryComplexity | `SW_QUERY_MAX_QUERY_COMPLEXITY` | `3000` |
 | enableUpdateUITemplate | `SW_ENABLE_UPDATE_UI_TEMPLATE` | `false` |
 | enableOnDemandPodLog | `SW_ENABLE_ON_DEMAND_POD_LOG` | `false` |
+| queryTimeout | `SW_QUERY_GRAPHQL_QUERY_TIMEOUT` | `-1` (milliseconds from the start of the request; `0` no limit, `-1` the server's request timeout) |
 
 The LAL log test tool (`enableLogTestTool`) is not supported in the native image: it compiles the rule it is given at
 runtime, which the image cannot, so its API answers an error saying so. The image runs only the LAL rules compiled into
