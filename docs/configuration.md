@@ -350,7 +350,9 @@ No additional settings.
 
 **Selector**: `SW_RECEIVER_PROFILE` (default: `default`)
 
-No additional settings.
+| Setting | Environment Variable | Default |
+|---------|---------------------|---------|
+| profileMaxSize | `SW_RECEIVER_PROFILE_MAX_SIZE` | `31457280` (bytes; a Go profile larger than this, as received or after gzip decompression, is dropped) |
 
 ---
 

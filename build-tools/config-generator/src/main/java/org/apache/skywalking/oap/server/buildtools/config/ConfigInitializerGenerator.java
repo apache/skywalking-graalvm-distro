@@ -357,6 +357,28 @@ public class ConfigInitializerGenerator {
                     }
                 }
 
+                /**
+                 * Writes one setting into a config object; false when its class has no field of that name.
+                 */
+                private interface SettingWriter {
+                    boolean write(String key, Object value) throws IllegalAccessException;
+                }
+
+                /**
+                 * Every setting given, in upstream's order, through the config class's writer; a setting the class does
+                 * not have is reported as upstream reports it.
+                 */
+                private static void copySettings(final Properties src, final String moduleName, final String providerName,
+                                                 final SettingWriter writer) throws IllegalAccessException {
+                    final Enumeration<?> propertyNames = src.propertyNames();
+                    while (propertyNames.hasMoreElements()) {
+                        final String key = (String) propertyNames.nextElement();
+                        if (!writer.write(key, src.get(key))) {
+                            log.warn("{} setting is not supported in {} provider of {} module", key, providerName, moduleName);
+                        }
+                    }
+                }
+
             """);
 
         // Generate copyProperties dispatcher
@@ -397,11 +419,7 @@ public class ConfigInitializerGenerator {
                 // ConfigCreator), so it needs a branch or it hits the "unknown type" throw. Every key
                 // given is one it does not have: upstream warns about each.
                 sb.append("            // ").append(info.simpleName).append(" has no configurable fields.\n");
-                sb.append("            final Enumeration<?> propertyNames = src.propertyNames();\n");
-                sb.append("            while (propertyNames.hasMoreElements()) {\n");
-                sb.append("                log.warn(\"{} setting is not supported in {} provider of {} module\",\n");
-                sb.append("                    propertyNames.nextElement(), providerName, moduleName);\n");
-                sb.append("            }\n");
+                sb.append("            copySettings(src, moduleName, providerName, (key, value) -> false);\n");
             } else {
                 sb.append("            copyTo").append(methodSuffix(info))
                     .append("((").append(typeRef).append(") dest, src, moduleName, providerName);\n");
@@ -429,10 +447,7 @@ public class ConfigInitializerGenerator {
         sb.append("    private static void copyTo").append(methodSuffix(info)).append("(\n");
         sb.append("            final ").append(typeRef).append(" cfg, final Properties src,\n");
         sb.append("            final String moduleName, final String providerName) throws IllegalAccessException {\n");
-        sb.append("        final Enumeration<?> propertyNames = src.propertyNames();\n");
-        sb.append("        while (propertyNames.hasMoreElements()) {\n");
-        sb.append("            final String key = (String) propertyNames.nextElement();\n");
-        sb.append("            final Object value = src.get(key);\n");
+        sb.append("        copySettings(src, moduleName, providerName, (key, value) -> {\n");
         sb.append("            switch (key) {\n");
 
         for (FieldInfo field : info.fields) {
@@ -449,15 +464,13 @@ public class ConfigInitializerGenerator {
                 sb.append("                    cfg.").append(setter).append("(")
                     .append(castExpression(field, "value")).append(");\n");
             }
-            sb.append("                    break;\n");
+            sb.append("                    return true;\n");
         }
 
         sb.append("                default:\n");
-        sb.append("                    log.warn(\"{} setting is not supported in {} provider of {} module\",\n");
-        sb.append("                        key, providerName, moduleName);\n");
-        sb.append("                    break;\n");
+        sb.append("                    return false;\n");
         sb.append("            }\n");
-        sb.append("        }\n");
+        sb.append("        });\n");
         sb.append("    }\n\n");
     }
 

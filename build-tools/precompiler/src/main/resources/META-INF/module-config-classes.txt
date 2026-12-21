@@ -34,6 +34,7 @@ org.apache.skywalking.oap.server.receiver.ebpf.provider.EBPFReceiverModuleConfig
 org.apache.skywalking.oap.server.receiver.envoy.EnvoyMetricReceiverConfig
 org.apache.skywalking.oap.server.receiver.otel.OtelMetricReceiverConfig
 org.apache.skywalking.oap.server.receiver.pprof.module.PprofModuleConfig
+org.apache.skywalking.oap.server.receiver.profile.module.ProfileModuleConfig
 org.apache.skywalking.oap.server.receiver.sharing.server.SharingServerConfig
 org.apache.skywalking.oap.server.receiver.telegraf.provider.TelegrafModuleConfig
 org.apache.skywalking.oap.server.receiver.zabbix.provider.ZabbixModuleConfig

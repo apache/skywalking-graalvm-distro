@@ -85,12 +85,8 @@ class RabbitmqNodeTest extends MALScriptComparisonBase {
      * rabbitmq_queues{cluster="my-rabbitmq-cluster",node="rabbit@node1"} 45.0
      * rabbitmq_consumers{cluster="my-rabbitmq-cluster",node="rabbit@node1"} 30.0
      *
-     * # --- Rate metrics (outgoing — 5 distinct sample names, all rate('PT1M')) ---
-     * rabbitmq_global_messages_redelivered_total{cluster="my-rabbitmq-cluster",node="rabbit@node1"} 500.0
-     * rabbitmq_global_messages_delivered_consume_auto_ack_total{cluster="my-rabbitmq-cluster",node="rabbit@node1"} 40000.0
-     * rabbitmq_global_messages_delivered_consume_manual_ack_total{cluster="my-rabbitmq-cluster",node="rabbit@node1"} 35000.0
-     * rabbitmq_global_messages_delivered_get_auto_ack_total{cluster="my-rabbitmq-cluster",node="rabbit@node1"} 5000.0
-     * rabbitmq_global_messages_delivered_get_manual_ack_total{cluster="my-rabbitmq-cluster",node="rabbit@node1"} 3000.0
+     * # --- Rate metrics (outgoing, every delivery counted once across protocols) ---
+     * rabbitmq_global_messages_delivered_total{cluster="my-rabbitmq-cluster",node="rabbit@node1"} 83000.0
      *
      * # --- Erlang VM allocators (tagEqual on 'usage': blocks_size and carriers_size) ---
      * # Also tagEqual on 'kind': mbcs, mbcs_pool, sbcs for per-type metrics
@@ -147,22 +143,10 @@ class RabbitmqNodeTest extends MALScriptComparisonBase {
                 single("rabbitmq_consumers",
                     scope, 30.0 * scale, timestamp))
 
-            // Outgoing messages — 5 distinct sample names, all rate('PT1M')
-            .put("rabbitmq_global_messages_redelivered_total",
-                single("rabbitmq_global_messages_redelivered_total",
-                    scope, 500.0 * scale, timestamp))
-            .put("rabbitmq_global_messages_delivered_consume_auto_ack_total",
-                single("rabbitmq_global_messages_delivered_consume_auto_ack_total",
-                    scope, 40000.0 * scale, timestamp))
-            .put("rabbitmq_global_messages_delivered_consume_manual_ack_total",
-                single("rabbitmq_global_messages_delivered_consume_manual_ack_total",
-                    scope, 35000.0 * scale, timestamp))
-            .put("rabbitmq_global_messages_delivered_get_auto_ack_total",
-                single("rabbitmq_global_messages_delivered_get_auto_ack_total",
-                    scope, 5000.0 * scale, timestamp))
-            .put("rabbitmq_global_messages_delivered_get_manual_ack_total",
-                single("rabbitmq_global_messages_delivered_get_manual_ack_total",
-                    scope, 3000.0 * scale, timestamp))
+            // Outgoing messages, rate('PT1M')
+            .put("rabbitmq_global_messages_delivered_total",
+                single("rabbitmq_global_messages_delivered_total",
+                    scope, 83000.0 * scale, timestamp))
 
             // Erlang VM allocators — multiple samples with usage/kind/alloc tags
             .put("erlang_vm_allocators",
