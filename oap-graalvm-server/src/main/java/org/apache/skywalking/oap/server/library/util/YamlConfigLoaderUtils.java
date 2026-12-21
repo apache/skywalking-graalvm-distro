@@ -68,6 +68,7 @@ import org.apache.skywalking.oap.server.receiver.ebpf.provider.EBPFReceiverModul
 import org.apache.skywalking.oap.server.receiver.envoy.EnvoyMetricReceiverConfig;
 import org.apache.skywalking.oap.server.receiver.otel.OtelMetricReceiverConfig;
 import org.apache.skywalking.oap.server.receiver.pprof.module.PprofModuleConfig;
+import org.apache.skywalking.oap.server.receiver.profile.module.ProfileModuleConfig;
 import org.apache.skywalking.oap.server.receiver.sharing.server.SharingServerConfig;
 import org.apache.skywalking.oap.server.receiver.telegraf.provider.TelegrafModuleConfig;
 import org.apache.skywalking.oap.server.receiver.zabbix.provider.ZabbixModuleConfig;
@@ -126,6 +127,28 @@ public class YamlConfigLoaderUtils {
         }
     }
 
+    /**
+     * Writes one setting into a config object; false when its class has no field of that name.
+     */
+    private interface SettingWriter {
+        boolean write(String key, Object value) throws IllegalAccessException;
+    }
+
+    /**
+     * Every setting given, in upstream's order, through the config class's writer; a setting the class does
+     * not have is reported as upstream reports it.
+     */
+    private static void copySettings(final Properties src, final String moduleName, final String providerName,
+                                     final SettingWriter writer) throws IllegalAccessException {
+        final Enumeration<?> propertyNames = src.propertyNames();
+        while (propertyNames.hasMoreElements()) {
+            final String key = (String) propertyNames.nextElement();
+            if (!writer.write(key, src.get(key))) {
+                log.warn("{} setting is not supported in {} provider of {} module", key, providerName, moduleName);
+            }
+        }
+    }
+
     public static void copyProperties(final Object dest,
                                       final Properties src,
                                       final String moduleName,
@@ -153,29 +176,17 @@ public class YamlConfigLoaderUtils {
             copyToDSLDebuggingModuleConfig((DSLDebuggingModuleConfig) dest, src, moduleName, providerName);
         } else if (dest instanceof InspectModuleConfig) {
             // InspectModuleConfig has no configurable fields.
-            final Enumeration<?> propertyNames = src.propertyNames();
-            while (propertyNames.hasMoreElements()) {
-                log.warn("{} setting is not supported in {} provider of {} module",
-                    propertyNames.nextElement(), providerName, moduleName);
-            }
+            copySettings(src, moduleName, providerName, (key, value) -> false);
         } else if (dest instanceof AdminServerModuleConfig) {
             copyToAdminServerModuleConfig((AdminServerModuleConfig) dest, src, moduleName, providerName);
         } else if (dest instanceof StatusModuleConfig) {
             copyToStatusModuleConfig((StatusModuleConfig) dest, src, moduleName, providerName);
         } else if (dest instanceof TracePairingDebuggingModuleConfig) {
             // TracePairingDebuggingModuleConfig has no configurable fields.
-            final Enumeration<?> propertyNames = src.propertyNames();
-            while (propertyNames.hasMoreElements()) {
-                log.warn("{} setting is not supported in {} provider of {} module",
-                    propertyNames.nextElement(), providerName, moduleName);
-            }
+            copySettings(src, moduleName, providerName, (key, value) -> false);
         } else if (dest instanceof UIManagementModuleConfig) {
             // UIManagementModuleConfig has no configurable fields.
-            final Enumeration<?> propertyNames = src.propertyNames();
-            while (propertyNames.hasMoreElements()) {
-                log.warn("{} setting is not supported in {} provider of {} module",
-                    propertyNames.nextElement(), providerName, moduleName);
-            }
+            copySettings(src, moduleName, providerName, (key, value) -> false);
         } else if (dest instanceof AIAgentConversationConfig) {
             copyToAIAgentConversationConfig((AIAgentConversationConfig) dest, src, moduleName, providerName);
         } else if (dest instanceof AIEvaluationConfig) {
@@ -216,6 +227,8 @@ public class YamlConfigLoaderUtils {
             copyToOtelMetricReceiverConfig((OtelMetricReceiverConfig) dest, src, moduleName, providerName);
         } else if (dest instanceof PprofModuleConfig) {
             copyToPprofModuleConfig((PprofModuleConfig) dest, src, moduleName, providerName);
+        } else if (dest instanceof ProfileModuleConfig) {
+            copyToProfileModuleConfig((ProfileModuleConfig) dest, src, moduleName, providerName);
         } else if (dest instanceof SharingServerConfig) {
             copyToSharingServerConfig((SharingServerConfig) dest, src, moduleName, providerName);
         } else if (dest instanceof TelegrafModuleConfig) {
@@ -286,2700 +299,2415 @@ public class YamlConfigLoaderUtils {
     private static void copyToGenAIConfig(
             final GenAIConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "providers":
                     cfg.setProviders(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.analyzer.genai.config.GenAIConfig.providers"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToLogAnalyzerModuleConfig(
             final LogAnalyzerModuleConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "lalFiles":
                     cfg.setLalFiles(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.log.analyzer.v2.provider.LogAnalyzerModuleConfig.lalFiles"));
-                    break;
+                    return true;
                 case "lalPath":
                     cfg.setLalPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.log.analyzer.v2.provider.LogAnalyzerModuleConfig.lalPath"));
-                    break;
+                    return true;
                 case "malFiles":
                     cfg.setMalFiles(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.log.analyzer.v2.provider.LogAnalyzerModuleConfig.malFiles"));
-                    break;
+                    return true;
                 case "malPath":
                     cfg.setMalPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.log.analyzer.v2.provider.LogAnalyzerModuleConfig.malPath"));
-                    break;
+                    return true;
                 case "meterConfigs":
                     ConfigFieldValues.setByField(cfg, "meterConfigs", value);
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToGraphQLQueryConfig(
             final GraphQLQueryConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "enableLogTestTool":
                     cfg.setEnableLogTestTool(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.query.graphql.GraphQLQueryConfig.enableLogTestTool"));
-                    break;
+                    return true;
                 case "enableOnDemandPodLog":
                     cfg.setEnableOnDemandPodLog(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.query.graphql.GraphQLQueryConfig.enableOnDemandPodLog"));
-                    break;
+                    return true;
                 case "maxQueryComplexity":
                     cfg.setMaxQueryComplexity(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.query.graphql.GraphQLQueryConfig.maxQueryComplexity"));
-                    break;
+                    return true;
                 case "queryTimeout":
                     cfg.setQueryTimeout(ConfigFieldValues.longValue(value, "org.apache.skywalking.oap.query.graphql.GraphQLQueryConfig.queryTimeout"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToLogQLConfig(
             final LogQLConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "restAcceptQueueSize":
                     cfg.setRestAcceptQueueSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.query.logql.LogQLConfig.restAcceptQueueSize"));
-                    break;
+                    return true;
                 case "restContextPath":
                     cfg.setRestContextPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.logql.LogQLConfig.restContextPath"));
-                    break;
+                    return true;
                 case "restHost":
                     cfg.setRestHost(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.logql.LogQLConfig.restHost"));
-                    break;
+                    return true;
                 case "restIdleTimeOut":
                     cfg.setRestIdleTimeOut(ConfigFieldValues.longValue(value, "org.apache.skywalking.oap.query.logql.LogQLConfig.restIdleTimeOut"));
-                    break;
+                    return true;
                 case "restPort":
                     cfg.setRestPort(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.query.logql.LogQLConfig.restPort"));
-                    break;
+                    return true;
                 case "restSSLCertChainPath":
                     cfg.setRestSSLCertChainPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.logql.LogQLConfig.restSSLCertChainPath"));
-                    break;
+                    return true;
                 case "restSSLEnabled":
                     cfg.setRestSSLEnabled(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.query.logql.LogQLConfig.restSSLEnabled"));
-                    break;
+                    return true;
                 case "restSSLKeyPath":
                     cfg.setRestSSLKeyPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.logql.LogQLConfig.restSSLKeyPath"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToPromQLConfig(
             final PromQLConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "buildInfoBranch":
                     cfg.setBuildInfoBranch(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.promql.PromQLConfig.buildInfoBranch"));
-                    break;
+                    return true;
                 case "buildInfoBuildDate":
                     cfg.setBuildInfoBuildDate(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.promql.PromQLConfig.buildInfoBuildDate"));
-                    break;
+                    return true;
                 case "buildInfoBuildUser":
                     cfg.setBuildInfoBuildUser(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.promql.PromQLConfig.buildInfoBuildUser"));
-                    break;
+                    return true;
                 case "buildInfoGoVersion":
                     cfg.setBuildInfoGoVersion(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.promql.PromQLConfig.buildInfoGoVersion"));
-                    break;
+                    return true;
                 case "buildInfoRevision":
                     cfg.setBuildInfoRevision(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.promql.PromQLConfig.buildInfoRevision"));
-                    break;
+                    return true;
                 case "buildInfoVersion":
                     cfg.setBuildInfoVersion(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.promql.PromQLConfig.buildInfoVersion"));
-                    break;
+                    return true;
                 case "restAcceptQueueSize":
                     cfg.setRestAcceptQueueSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.query.promql.PromQLConfig.restAcceptQueueSize"));
-                    break;
+                    return true;
                 case "restContextPath":
                     cfg.setRestContextPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.promql.PromQLConfig.restContextPath"));
-                    break;
+                    return true;
                 case "restHost":
                     cfg.setRestHost(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.promql.PromQLConfig.restHost"));
-                    break;
+                    return true;
                 case "restIdleTimeOut":
                     cfg.setRestIdleTimeOut(ConfigFieldValues.longValue(value, "org.apache.skywalking.oap.query.promql.PromQLConfig.restIdleTimeOut"));
-                    break;
+                    return true;
                 case "restPort":
                     cfg.setRestPort(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.query.promql.PromQLConfig.restPort"));
-                    break;
+                    return true;
                 case "restSSLCertChainPath":
                     cfg.setRestSSLCertChainPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.promql.PromQLConfig.restSSLCertChainPath"));
-                    break;
+                    return true;
                 case "restSSLEnabled":
                     cfg.setRestSSLEnabled(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.query.promql.PromQLConfig.restSSLEnabled"));
-                    break;
+                    return true;
                 case "restSSLKeyPath":
                     cfg.setRestSSLKeyPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.promql.PromQLConfig.restSSLKeyPath"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToQueryServerConfig(
             final QueryServerConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "httpMaxRequestHeaderSize":
                     cfg.setHttpMaxRequestHeaderSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.query.server.QueryServerConfig.httpMaxRequestHeaderSize"));
-                    break;
+                    return true;
                 case "restAcceptQueueSize":
                     cfg.setRestAcceptQueueSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.query.server.QueryServerConfig.restAcceptQueueSize"));
-                    break;
+                    return true;
                 case "restContextPath":
                     cfg.setRestContextPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.server.QueryServerConfig.restContextPath"));
-                    break;
+                    return true;
                 case "restHost":
                     cfg.setRestHost(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.server.QueryServerConfig.restHost"));
-                    break;
+                    return true;
                 case "restIdleTimeOut":
                     cfg.setRestIdleTimeOut(ConfigFieldValues.longValue(value, "org.apache.skywalking.oap.query.server.QueryServerConfig.restIdleTimeOut"));
-                    break;
+                    return true;
                 case "restPort":
                     cfg.setRestPort(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.query.server.QueryServerConfig.restPort"));
-                    break;
+                    return true;
                 case "restSSLCertChainPath":
                     cfg.setRestSSLCertChainPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.server.QueryServerConfig.restSSLCertChainPath"));
-                    break;
+                    return true;
                 case "restSSLEnabled":
                     cfg.setRestSSLEnabled(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.query.server.QueryServerConfig.restSSLEnabled"));
-                    break;
+                    return true;
                 case "restSSLKeyPath":
                     cfg.setRestSSLKeyPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.server.QueryServerConfig.restSSLKeyPath"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToTraceQLConfig(
             final TraceQLConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "SKYWALKING_TRACES_LIST_RESULT_TAGS":
                     ConfigFieldValues.setByField(cfg, "SKYWALKING_TRACES_LIST_RESULT_TAGS", value);
-                    break;
+                    return true;
                 case "ZIPKIN_TRACES_LIST_RESULT_TAGS":
                     ConfigFieldValues.setByField(cfg, "ZIPKIN_TRACES_LIST_RESULT_TAGS", value);
-                    break;
+                    return true;
                 case "enableDatasourceOTLP":
                     cfg.setEnableDatasourceOTLP(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.query.traceql.TraceQLConfig.enableDatasourceOTLP"));
-                    break;
+                    return true;
                 case "enableDatasourceSkywalking":
                     cfg.setEnableDatasourceSkywalking(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.query.traceql.TraceQLConfig.enableDatasourceSkywalking"));
-                    break;
+                    return true;
                 case "enableDatasourceZipkin":
                     cfg.setEnableDatasourceZipkin(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.query.traceql.TraceQLConfig.enableDatasourceZipkin"));
-                    break;
+                    return true;
                 case "lookback":
                     cfg.setLookback(ConfigFieldValues.longValue(value, "org.apache.skywalking.oap.query.traceql.TraceQLConfig.lookback"));
-                    break;
+                    return true;
                 case "restAcceptQueueSize":
                     cfg.setRestAcceptQueueSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.query.traceql.TraceQLConfig.restAcceptQueueSize"));
-                    break;
+                    return true;
                 case "restContextPathOTLP":
                     cfg.setRestContextPathOTLP(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.traceql.TraceQLConfig.restContextPathOTLP"));
-                    break;
+                    return true;
                 case "restContextPathSkywalking":
                     cfg.setRestContextPathSkywalking(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.traceql.TraceQLConfig.restContextPathSkywalking"));
-                    break;
+                    return true;
                 case "restContextPathZipkin":
                     cfg.setRestContextPathZipkin(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.traceql.TraceQLConfig.restContextPathZipkin"));
-                    break;
+                    return true;
                 case "restHost":
                     cfg.setRestHost(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.traceql.TraceQLConfig.restHost"));
-                    break;
+                    return true;
                 case "restIdleTimeOut":
                     cfg.setRestIdleTimeOut(ConfigFieldValues.longValue(value, "org.apache.skywalking.oap.query.traceql.TraceQLConfig.restIdleTimeOut"));
-                    break;
+                    return true;
                 case "restPort":
                     cfg.setRestPort(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.query.traceql.TraceQLConfig.restPort"));
-                    break;
+                    return true;
                 case "restSSLCertChainPath":
                     cfg.setRestSSLCertChainPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.traceql.TraceQLConfig.restSSLCertChainPath"));
-                    break;
+                    return true;
                 case "restSSLEnabled":
                     cfg.setRestSSLEnabled(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.query.traceql.TraceQLConfig.restSSLEnabled"));
-                    break;
+                    return true;
                 case "restSSLKeyPath":
                     cfg.setRestSSLKeyPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.traceql.TraceQLConfig.restSSLKeyPath"));
-                    break;
+                    return true;
                 case "skywalkingTracesListResultTags":
                     cfg.setSkywalkingTracesListResultTags(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.traceql.TraceQLConfig.skywalkingTracesListResultTags"));
-                    break;
+                    return true;
                 case "zipkinTracesListResultTags":
                     cfg.setZipkinTracesListResultTags(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.traceql.TraceQLConfig.zipkinTracesListResultTags"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToZipkinQueryConfig(
             final ZipkinQueryConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "lookback":
                     cfg.setLookback(ConfigFieldValues.longValue(value, "org.apache.skywalking.oap.query.zipkin.ZipkinQueryConfig.lookback"));
-                    break;
+                    return true;
                 case "namesMaxAge":
                     cfg.setNamesMaxAge(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.query.zipkin.ZipkinQueryConfig.namesMaxAge"));
-                    break;
+                    return true;
                 case "restAcceptQueueSize":
                     cfg.setRestAcceptQueueSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.query.zipkin.ZipkinQueryConfig.restAcceptQueueSize"));
-                    break;
+                    return true;
                 case "restContextPath":
                     cfg.setRestContextPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.zipkin.ZipkinQueryConfig.restContextPath"));
-                    break;
+                    return true;
                 case "restHost":
                     cfg.setRestHost(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.zipkin.ZipkinQueryConfig.restHost"));
-                    break;
+                    return true;
                 case "restIdleTimeOut":
                     cfg.setRestIdleTimeOut(ConfigFieldValues.longValue(value, "org.apache.skywalking.oap.query.zipkin.ZipkinQueryConfig.restIdleTimeOut"));
-                    break;
+                    return true;
                 case "restPort":
                     cfg.setRestPort(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.query.zipkin.ZipkinQueryConfig.restPort"));
-                    break;
+                    return true;
                 case "restSSLCertChainPath":
                     cfg.setRestSSLCertChainPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.zipkin.ZipkinQueryConfig.restSSLCertChainPath"));
-                    break;
+                    return true;
                 case "restSSLEnabled":
                     cfg.setRestSSLEnabled(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.query.zipkin.ZipkinQueryConfig.restSSLEnabled"));
-                    break;
+                    return true;
                 case "restSSLKeyPath":
                     cfg.setRestSSLKeyPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.zipkin.ZipkinQueryConfig.restSSLKeyPath"));
-                    break;
+                    return true;
                 case "uiDefaultLookback":
                     cfg.setUiDefaultLookback(ConfigFieldValues.longValue(value, "org.apache.skywalking.oap.query.zipkin.ZipkinQueryConfig.uiDefaultLookback"));
-                    break;
+                    return true;
                 case "uiEnvironment":
                     cfg.setUiEnvironment(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.zipkin.ZipkinQueryConfig.uiEnvironment"));
-                    break;
+                    return true;
                 case "uiQueryLimit":
                     cfg.setUiQueryLimit(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.query.zipkin.ZipkinQueryConfig.uiQueryLimit"));
-                    break;
+                    return true;
                 case "uiSearchEnabled":
                     cfg.setUiSearchEnabled(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.query.zipkin.ZipkinQueryConfig.uiSearchEnabled"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToDSLDebuggingModuleConfig(
             final DSLDebuggingModuleConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "injectionEnabled":
                     cfg.setInjectionEnabled(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.admin.dsl.debugging.module.DSLDebuggingModuleConfig.injectionEnabled"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToAdminServerModuleConfig(
             final AdminServerModuleConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "acceptQueueSize":
                     cfg.setAcceptQueueSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.admin.server.module.AdminServerModuleConfig.acceptQueueSize"));
-                    break;
+                    return true;
                 case "contextPath":
                     cfg.setContextPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.admin.server.module.AdminServerModuleConfig.contextPath"));
-                    break;
+                    return true;
                 case "gRPCHost":
                     cfg.setGRPCHost(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.admin.server.module.AdminServerModuleConfig.gRPCHost"));
-                    break;
+                    return true;
                 case "gRPCMaxConcurrentCallsPerConnection":
                     cfg.setGRPCMaxConcurrentCallsPerConnection(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.admin.server.module.AdminServerModuleConfig.gRPCMaxConcurrentCallsPerConnection"));
-                    break;
+                    return true;
                 case "gRPCMaxMessageSize":
                     cfg.setGRPCMaxMessageSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.admin.server.module.AdminServerModuleConfig.gRPCMaxMessageSize"));
-                    break;
+                    return true;
                 case "gRPCPort":
                     cfg.setGRPCPort(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.admin.server.module.AdminServerModuleConfig.gRPCPort"));
-                    break;
+                    return true;
                 case "gRPCSslCertChainPath":
                     cfg.setGRPCSslCertChainPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.admin.server.module.AdminServerModuleConfig.gRPCSslCertChainPath"));
-                    break;
+                    return true;
                 case "gRPCSslEnabled":
                     cfg.setGRPCSslEnabled(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.admin.server.module.AdminServerModuleConfig.gRPCSslEnabled"));
-                    break;
+                    return true;
                 case "gRPCSslKeyPath":
                     cfg.setGRPCSslKeyPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.admin.server.module.AdminServerModuleConfig.gRPCSslKeyPath"));
-                    break;
+                    return true;
                 case "gRPCSslTrustedCAsPath":
                     cfg.setGRPCSslTrustedCAsPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.admin.server.module.AdminServerModuleConfig.gRPCSslTrustedCAsPath"));
-                    break;
+                    return true;
                 case "gRPCThreadPoolQueueSize":
                     cfg.setGRPCThreadPoolQueueSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.admin.server.module.AdminServerModuleConfig.gRPCThreadPoolQueueSize"));
-                    break;
+                    return true;
                 case "gRPCThreadPoolSize":
                     cfg.setGRPCThreadPoolSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.admin.server.module.AdminServerModuleConfig.gRPCThreadPoolSize"));
-                    break;
+                    return true;
                 case "host":
                     cfg.setHost(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.admin.server.module.AdminServerModuleConfig.host"));
-                    break;
+                    return true;
                 case "httpMaxRequestHeaderSize":
                     cfg.setHttpMaxRequestHeaderSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.admin.server.module.AdminServerModuleConfig.httpMaxRequestHeaderSize"));
-                    break;
+                    return true;
                 case "idleTimeOut":
                     cfg.setIdleTimeOut(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.admin.server.module.AdminServerModuleConfig.idleTimeOut"));
-                    break;
+                    return true;
                 case "internalCommunicationTimeout":
                     cfg.setInternalCommunicationTimeout(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.admin.server.module.AdminServerModuleConfig.internalCommunicationTimeout"));
-                    break;
+                    return true;
                 case "port":
                     cfg.setPort(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.admin.server.module.AdminServerModuleConfig.port"));
-                    break;
+                    return true;
                 case "restSSLCertChainPath":
                     cfg.setRestSSLCertChainPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.admin.server.module.AdminServerModuleConfig.restSSLCertChainPath"));
-                    break;
+                    return true;
                 case "restSSLEnabled":
                     cfg.setRestSSLEnabled(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.admin.server.module.AdminServerModuleConfig.restSSLEnabled"));
-                    break;
+                    return true;
                 case "restSSLKeyPath":
                     cfg.setRestSSLKeyPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.admin.server.module.AdminServerModuleConfig.restSSLKeyPath"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToStatusModuleConfig(
             final StatusModuleConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "keywords4MaskingSecretsOfConfig":
                     cfg.setKeywords4MaskingSecretsOfConfig(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.admin.status.StatusModuleConfig.keywords4MaskingSecretsOfConfig"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToAIAgentConversationConfig(
             final AIAgentConversationConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "conversationListMaxLimit":
                     cfg.setConversationListMaxLimit(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.ai.agent.conversation.AIAgentConversationConfig.conversationListMaxLimit"));
-                    break;
+                    return true;
                 case "hide":
                     cfg.setHide(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.ai.agent.conversation.AIAgentConversationConfig.hide"));
-                    break;
+                    return true;
                 case "maxFileBytes":
                     cfg.setMaxFileBytes(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.ai.agent.conversation.AIAgentConversationConfig.maxFileBytes"));
-                    break;
+                    return true;
                 case "maxResponseBytes":
                     cfg.setMaxResponseBytes(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.ai.agent.conversation.AIAgentConversationConfig.maxResponseBytes"));
-                    break;
+                    return true;
                 case "readWindow":
                     cfg.setReadWindow(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.ai.agent.conversation.AIAgentConversationConfig.readWindow"));
-                    break;
+                    return true;
                 case "viewRequestTimeout":
                     cfg.setViewRequestTimeout(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.ai.agent.conversation.AIAgentConversationConfig.viewRequestTimeout"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToAIEvaluationConfig(
             final AIEvaluationConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "bufferSize":
                     cfg.setBufferSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.ai.evaluation.AIEvaluationConfig.bufferSize"));
-                    break;
+                    return true;
                 case "consumerThreads":
                     cfg.setConsumerThreads(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.ai.evaluation.AIEvaluationConfig.consumerThreads"));
-                    break;
+                    return true;
                 case "judge":
                     cfg.setJudge(ConfigFieldValues.referenceValue(value, Properties.class, "org.apache.skywalking.oap.server.ai.evaluation.AIEvaluationConfig.judge"));
-                    break;
+                    return true;
                 case "level":
                     cfg.setLevel(ConfigFieldValues.referenceValue(value, EvaluationLevelConfig.class, "org.apache.skywalking.oap.server.ai.evaluation.AIEvaluationConfig.level"));
-                    break;
+                    return true;
                 case "maxContentLength":
                     cfg.setMaxContentLength(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.ai.evaluation.AIEvaluationConfig.maxContentLength"));
-                    break;
+                    return true;
                 case "sampleRate":
                     cfg.setSampleRate(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.ai.evaluation.AIEvaluationConfig.sampleRate"));
-                    break;
+                    return true;
                 case "systemPrompt":
                     cfg.setSystemPrompt(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.ai.evaluation.AIEvaluationConfig.systemPrompt"));
-                    break;
+                    return true;
                 case "tasks":
                     cfg.setTasks(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.ai.evaluation.AIEvaluationConfig.tasks"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToAIPipelineConfig(
             final AIPipelineConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "baselineServerAddr":
                     cfg.setBaselineServerAddr(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.ai.pipeline.AIPipelineConfig.baselineServerAddr"));
-                    break;
+                    return true;
                 case "baselineServerPort":
                     cfg.setBaselineServerPort(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.ai.pipeline.AIPipelineConfig.baselineServerPort"));
-                    break;
+                    return true;
                 case "uriRecognitionServerAddr":
                     cfg.setUriRecognitionServerAddr(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.ai.pipeline.AIPipelineConfig.uriRecognitionServerAddr"));
-                    break;
+                    return true;
                 case "uriRecognitionServerPort":
                     cfg.setUriRecognitionServerPort(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.ai.pipeline.AIPipelineConfig.uriRecognitionServerPort"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToKafkaFetcherConfig(
             final KafkaFetcherConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "bootstrapServers":
                     cfg.setBootstrapServers(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.analyzer.agent.kafka.module.KafkaFetcherConfig.bootstrapServers"));
-                    break;
+                    return true;
                 case "configPath":
                     cfg.setConfigPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.analyzer.agent.kafka.module.KafkaFetcherConfig.configPath"));
-                    break;
+                    return true;
                 case "consumers":
                     cfg.setConsumers(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.analyzer.agent.kafka.module.KafkaFetcherConfig.consumers"));
-                    break;
+                    return true;
                 case "enableNativeJsonLog":
                     cfg.setEnableNativeJsonLog(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.analyzer.agent.kafka.module.KafkaFetcherConfig.enableNativeJsonLog"));
-                    break;
+                    return true;
                 case "enableNativeProtoLog":
                     cfg.setEnableNativeProtoLog(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.analyzer.agent.kafka.module.KafkaFetcherConfig.enableNativeProtoLog"));
-                    break;
+                    return true;
                 case "groupId":
                     cfg.setGroupId(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.analyzer.agent.kafka.module.KafkaFetcherConfig.groupId"));
-                    break;
+                    return true;
                 case "kafkaConsumerConfig":
                     cfg.setKafkaConsumerConfig(ConfigFieldValues.referenceValue(value, Properties.class, "org.apache.skywalking.oap.server.analyzer.agent.kafka.module.KafkaFetcherConfig.kafkaConsumerConfig"));
-                    break;
+                    return true;
                 case "kafkaHandlerThreadPoolQueueSize":
                     cfg.setKafkaHandlerThreadPoolQueueSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.analyzer.agent.kafka.module.KafkaFetcherConfig.kafkaHandlerThreadPoolQueueSize"));
-                    break;
+                    return true;
                 case "kafkaHandlerThreadPoolSize":
                     cfg.setKafkaHandlerThreadPoolSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.analyzer.agent.kafka.module.KafkaFetcherConfig.kafkaHandlerThreadPoolSize"));
-                    break;
+                    return true;
                 case "mm2SourceAlias":
                     cfg.setMm2SourceAlias(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.analyzer.agent.kafka.module.KafkaFetcherConfig.mm2SourceAlias"));
-                    break;
+                    return true;
                 case "mm2SourceSeparator":
                     cfg.setMm2SourceSeparator(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.analyzer.agent.kafka.module.KafkaFetcherConfig.mm2SourceSeparator"));
-                    break;
+                    return true;
                 case "namespace":
                     cfg.setNamespace(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.analyzer.agent.kafka.module.KafkaFetcherConfig.namespace"));
-                    break;
+                    return true;
                 case "partitions":
                     cfg.setPartitions(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.analyzer.agent.kafka.module.KafkaFetcherConfig.partitions"));
-                    break;
+                    return true;
                 case "replicationFactor":
                     cfg.setReplicationFactor(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.analyzer.agent.kafka.module.KafkaFetcherConfig.replicationFactor"));
-                    break;
+                    return true;
                 case "topicNameOfJsonLogs":
                     cfg.setTopicNameOfJsonLogs(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.analyzer.agent.kafka.module.KafkaFetcherConfig.topicNameOfJsonLogs"));
-                    break;
+                    return true;
                 case "topicNameOfLogs":
                     cfg.setTopicNameOfLogs(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.analyzer.agent.kafka.module.KafkaFetcherConfig.topicNameOfLogs"));
-                    break;
+                    return true;
                 case "topicNameOfManagements":
                     cfg.setTopicNameOfManagements(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.analyzer.agent.kafka.module.KafkaFetcherConfig.topicNameOfManagements"));
-                    break;
+                    return true;
                 case "topicNameOfMeters":
                     cfg.setTopicNameOfMeters(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.analyzer.agent.kafka.module.KafkaFetcherConfig.topicNameOfMeters"));
-                    break;
+                    return true;
                 case "topicNameOfMetrics":
                     cfg.setTopicNameOfMetrics(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.analyzer.agent.kafka.module.KafkaFetcherConfig.topicNameOfMetrics"));
-                    break;
+                    return true;
                 case "topicNameOfProfiling":
                     cfg.setTopicNameOfProfiling(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.analyzer.agent.kafka.module.KafkaFetcherConfig.topicNameOfProfiling"));
-                    break;
+                    return true;
                 case "topicNameOfTracingSegments":
                     cfg.setTopicNameOfTracingSegments(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.analyzer.agent.kafka.module.KafkaFetcherConfig.topicNameOfTracingSegments"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToAnalyzerModuleConfig(
             final AnalyzerModuleConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "cacheReadLatencyThresholdsAndWatcher":
                     cfg.setCacheReadLatencyThresholdsAndWatcher(ConfigFieldValues.referenceValue(value, CacheReadLatencyThresholdsAndWatcher.class, "org.apache.skywalking.oap.server.analyzer.provider.AnalyzerModuleConfig.cacheReadLatencyThresholdsAndWatcher"));
-                    break;
+                    return true;
                 case "cacheWriteLatencyThresholdsAndWatcher":
                     cfg.setCacheWriteLatencyThresholdsAndWatcher(ConfigFieldValues.referenceValue(value, CacheWriteLatencyThresholdsAndWatcher.class, "org.apache.skywalking.oap.server.analyzer.provider.AnalyzerModuleConfig.cacheWriteLatencyThresholdsAndWatcher"));
-                    break;
+                    return true;
                 case "configPath":
                     ConfigFieldValues.setByField(cfg, "configPath", value);
-                    break;
+                    return true;
                 case "dbLatencyThresholdsAndWatcher":
                     cfg.setDbLatencyThresholdsAndWatcher(ConfigFieldValues.referenceValue(value, DBLatencyThresholdsAndWatcher.class, "org.apache.skywalking.oap.server.analyzer.provider.AnalyzerModuleConfig.dbLatencyThresholdsAndWatcher"));
-                    break;
+                    return true;
                 case "forceSampleErrorSegment":
                     cfg.setForceSampleErrorSegment(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.analyzer.provider.AnalyzerModuleConfig.forceSampleErrorSegment"));
-                    break;
+                    return true;
                 case "log":
                     ConfigFieldValues.setByField(cfg, "log", value);
-                    break;
+                    return true;
                 case "maxSlowSQLLength":
                     cfg.setMaxSlowSQLLength(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.analyzer.provider.AnalyzerModuleConfig.maxSlowSQLLength"));
-                    break;
+                    return true;
                 case "meterAnalyzerActiveFiles":
                     cfg.setMeterAnalyzerActiveFiles(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.analyzer.provider.AnalyzerModuleConfig.meterAnalyzerActiveFiles"));
-                    break;
+                    return true;
                 case "noUpstreamRealAddressAgents":
                     ConfigFieldValues.setByField(cfg, "noUpstreamRealAddressAgents", value);
-                    break;
+                    return true;
                 case "segmentStatusAnalysisStrategy":
                     cfg.setSegmentStatusAnalysisStrategy(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.analyzer.provider.AnalyzerModuleConfig.segmentStatusAnalysisStrategy"));
-                    break;
+                    return true;
                 case "slowCacheReadThreshold":
                     cfg.setSlowCacheReadThreshold(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.analyzer.provider.AnalyzerModuleConfig.slowCacheReadThreshold"));
-                    break;
+                    return true;
                 case "slowCacheWriteThreshold":
                     cfg.setSlowCacheWriteThreshold(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.analyzer.provider.AnalyzerModuleConfig.slowCacheWriteThreshold"));
-                    break;
+                    return true;
                 case "slowDBAccessThreshold":
                     cfg.setSlowDBAccessThreshold(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.analyzer.provider.AnalyzerModuleConfig.slowDBAccessThreshold"));
-                    break;
+                    return true;
                 case "traceAnalysis":
                     cfg.setTraceAnalysis(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.analyzer.provider.AnalyzerModuleConfig.traceAnalysis"));
-                    break;
+                    return true;
                 case "traceSamplingPolicySettingsFile":
                     cfg.setTraceSamplingPolicySettingsFile(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.analyzer.provider.AnalyzerModuleConfig.traceSamplingPolicySettingsFile"));
-                    break;
+                    return true;
                 case "traceSamplingPolicyWatcher":
                     cfg.setTraceSamplingPolicyWatcher(ConfigFieldValues.referenceValue(value, TraceSamplingPolicyWatcher.class, "org.apache.skywalking.oap.server.analyzer.provider.AnalyzerModuleConfig.traceSamplingPolicyWatcher"));
-                    break;
+                    return true;
                 case "uninstrumentedGatewaysConfig":
                     cfg.setUninstrumentedGatewaysConfig(ConfigFieldValues.referenceValue(value, UninstrumentedGatewaysConfig.class, "org.apache.skywalking.oap.server.analyzer.provider.AnalyzerModuleConfig.uninstrumentedGatewaysConfig"));
-                    break;
+                    return true;
                 case "virtualPeers":
                     ConfigFieldValues.setByField(cfg, "virtualPeers", value);
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToClusterModuleKubernetesConfig(
             final ClusterModuleKubernetesConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "labelSelector":
                     cfg.setLabelSelector(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.cluster.plugin.kubernetes.ClusterModuleKubernetesConfig.labelSelector"));
-                    break;
+                    return true;
                 case "namespace":
                     cfg.setNamespace(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.cluster.plugin.kubernetes.ClusterModuleKubernetesConfig.namespace"));
-                    break;
+                    return true;
                 case "uidEnvName":
                     cfg.setUidEnvName(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.cluster.plugin.kubernetes.ClusterModuleKubernetesConfig.uidEnvName"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToConfigmapConfigurationSettings(
             final ConfigmapConfigurationSettings cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "labelSelector":
                     cfg.setLabelSelector(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.configuration.configmap.ConfigmapConfigurationSettings.labelSelector"));
-                    break;
+                    return true;
                 case "namespace":
                     cfg.setNamespace(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.configuration.configmap.ConfigmapConfigurationSettings.namespace"));
-                    break;
+                    return true;
                 case "period":
                     cfg.setPeriod(ConfigFieldValues.referenceValue(value, Integer.class, "org.apache.skywalking.oap.server.configuration.configmap.ConfigmapConfigurationSettings.period"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToCoreModuleConfig(
             final CoreModuleConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "DEFAULT_SEARCHABLE_TAG_KEYS":
                     ConfigFieldValues.setByField(cfg, "DEFAULT_SEARCHABLE_TAG_KEYS", value);
-                    break;
+                    return true;
                 case "activeExtraModelColumns":
                     ConfigFieldValues.setByField(cfg, "activeExtraModelColumns", value);
-                    break;
+                    return true;
                 case "autocompleteTagKeysQueryMaxSize":
                     cfg.setAutocompleteTagKeysQueryMaxSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.core.CoreModuleConfig.autocompleteTagKeysQueryMaxSize"));
-                    break;
+                    return true;
                 case "autocompleteTagValuesQueryMaxSize":
                     cfg.setAutocompleteTagValuesQueryMaxSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.core.CoreModuleConfig.autocompleteTagValuesQueryMaxSize"));
-                    break;
+                    return true;
                 case "dataKeeperExecutePeriod":
                     ConfigFieldValues.setByField(cfg, "dataKeeperExecutePeriod", value);
-                    break;
+                    return true;
                 case "downsampling":
                     ConfigFieldValues.setByField(cfg, "downsampling", value);
-                    break;
+                    return true;
                 case "enableDataKeeperExecutor":
                     ConfigFieldValues.setByField(cfg, "enableDataKeeperExecutor", value);
-                    break;
+                    return true;
                 case "enableEndpointNameGroupingByOpenapi":
                     cfg.setEnableEndpointNameGroupingByOpenapi(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.core.CoreModuleConfig.enableEndpointNameGroupingByOpenapi"));
-                    break;
+                    return true;
                 case "enableHierarchy":
                     cfg.setEnableHierarchy(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.core.CoreModuleConfig.enableHierarchy"));
-                    break;
+                    return true;
                 case "endpointNameMaxLength":
                     ConfigFieldValues.setByField(cfg, "endpointNameMaxLength", value);
-                    break;
+                    return true;
                 case "gRPCHost":
                     ConfigFieldValues.setByField(cfg, "gRPCHost", value);
-                    break;
+                    return true;
                 case "gRPCPort":
                     ConfigFieldValues.setByField(cfg, "gRPCPort", value);
-                    break;
+                    return true;
                 case "gRPCSslCertChainPath":
                     ConfigFieldValues.setByField(cfg, "gRPCSslCertChainPath", value);
-                    break;
+                    return true;
                 case "gRPCSslEnabled":
                     ConfigFieldValues.setByField(cfg, "gRPCSslEnabled", value);
-                    break;
+                    return true;
                 case "gRPCSslKeyPath":
                     ConfigFieldValues.setByField(cfg, "gRPCSslKeyPath", value);
-                    break;
+                    return true;
                 case "gRPCSslTrustedCAPath":
                     ConfigFieldValues.setByField(cfg, "gRPCSslTrustedCAPath", value);
-                    break;
+                    return true;
                 case "gRPCThreadPoolSize":
                     ConfigFieldValues.setByField(cfg, "gRPCThreadPoolSize", value);
-                    break;
+                    return true;
                 case "httpMaxRequestHeaderSize":
                     ConfigFieldValues.setByField(cfg, "httpMaxRequestHeaderSize", value);
-                    break;
+                    return true;
                 case "instanceNameMaxLength":
                     ConfigFieldValues.setByField(cfg, "instanceNameMaxLength", value);
-                    break;
+                    return true;
                 case "k8sMetadataCacheTime":
                     ConfigFieldValues.setByField(cfg, "k8sMetadataCacheTime", value);
-                    break;
+                    return true;
                 case "k8sMetadataNotFoundRetryPeriod":
                     ConfigFieldValues.setByField(cfg, "k8sMetadataNotFoundRetryPeriod", value);
-                    break;
+                    return true;
                 case "k8sMetadataReadQueueSize":
                     ConfigFieldValues.setByField(cfg, "k8sMetadataReadQueueSize", value);
-                    break;
+                    return true;
                 case "k8sMetadataRefreshPeriod":
                     ConfigFieldValues.setByField(cfg, "k8sMetadataRefreshPeriod", value);
-                    break;
+                    return true;
                 case "l1FlushPeriod":
                     ConfigFieldValues.setByField(cfg, "l1FlushPeriod", value);
-                    break;
+                    return true;
                 case "malMetadataReadTimeout":
                     ConfigFieldValues.setByField(cfg, "malMetadataReadTimeout", value);
-                    break;
+                    return true;
                 case "maxConcurrentCallsPerConnection":
                     ConfigFieldValues.setByField(cfg, "maxConcurrentCallsPerConnection", value);
-                    break;
+                    return true;
                 case "maxDirectMemoryUsage":
                     ConfigFieldValues.setByField(cfg, "maxDirectMemoryUsage", value);
-                    break;
+                    return true;
                 case "maxDurationOfQueryEBPFProfilingData":
                     ConfigFieldValues.setByField(cfg, "maxDurationOfQueryEBPFProfilingData", value);
-                    break;
+                    return true;
                 case "maxHeapMemoryUsagePercent":
                     ConfigFieldValues.setByField(cfg, "maxHeapMemoryUsagePercent", value);
-                    break;
+                    return true;
                 case "maxHttpUrisNumberPerService":
                     ConfigFieldValues.setByField(cfg, "maxHttpUrisNumberPerService", value);
-                    break;
+                    return true;
                 case "maxMessageSize":
                     ConfigFieldValues.setByField(cfg, "maxMessageSize", value);
-                    break;
+                    return true;
                 case "maxPageSizeOfQueryProfileSnapshot":
                     ConfigFieldValues.setByField(cfg, "maxPageSizeOfQueryProfileSnapshot", value);
-                    break;
+                    return true;
                 case "maxSizeOfAnalyzeProfileSnapshot":
                     ConfigFieldValues.setByField(cfg, "maxSizeOfAnalyzeProfileSnapshot", value);
-                    break;
+                    return true;
                 case "maxSizeOfNetworkAddressAlias":
                     ConfigFieldValues.setByField(cfg, "maxSizeOfNetworkAddressAlias", value);
-                    break;
+                    return true;
                 case "maxSizeOfPprofTask":
                     ConfigFieldValues.setByField(cfg, "maxSizeOfPprofTask", value);
-                    break;
+                    return true;
                 case "maxSizeOfProfileTask":
                     ConfigFieldValues.setByField(cfg, "maxSizeOfProfileTask", value);
-                    break;
+                    return true;
                 case "maxThreadCountOfQueryEBPFProfilingData":
                     ConfigFieldValues.setByField(cfg, "maxThreadCountOfQueryEBPFProfilingData", value);
-                    break;
+                    return true;
                 case "metricsDataTTL":
                     ConfigFieldValues.setByField(cfg, "metricsDataTTL", value);
-                    break;
+                    return true;
                 case "namespace":
                     ConfigFieldValues.setByField(cfg, "namespace", value);
-                    break;
+                    return true;
                 case "persistentPeriod":
                     cfg.setPersistentPeriod(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.core.CoreModuleConfig.persistentPeriod"));
-                    break;
+                    return true;
                 case "prepareThreads":
                     cfg.setPrepareThreads(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.core.CoreModuleConfig.prepareThreads"));
-                    break;
+                    return true;
                 case "recordDataTTL":
                     ConfigFieldValues.setByField(cfg, "recordDataTTL", value);
-                    break;
+                    return true;
                 case "remoteTimeout":
                     ConfigFieldValues.setByField(cfg, "remoteTimeout", value);
-                    break;
+                    return true;
                 case "restAcceptQueueSize":
                     ConfigFieldValues.setByField(cfg, "restAcceptQueueSize", value);
-                    break;
+                    return true;
                 case "restContextPath":
                     ConfigFieldValues.setByField(cfg, "restContextPath", value);
-                    break;
+                    return true;
                 case "restHost":
                     ConfigFieldValues.setByField(cfg, "restHost", value);
-                    break;
+                    return true;
                 case "restIdleTimeOut":
                     ConfigFieldValues.setByField(cfg, "restIdleTimeOut", value);
-                    break;
+                    return true;
                 case "restMaxThreads":
                     ConfigFieldValues.setByField(cfg, "restMaxThreads", value);
-                    break;
+                    return true;
                 case "restPort":
                     ConfigFieldValues.setByField(cfg, "restPort", value);
-                    break;
+                    return true;
                 case "restSSLCertChainPath":
                     ConfigFieldValues.setByField(cfg, "restSSLCertChainPath", value);
-                    break;
+                    return true;
                 case "restSSLEnabled":
                     ConfigFieldValues.setByField(cfg, "restSSLEnabled", value);
-                    break;
+                    return true;
                 case "restSSLKeyPath":
                     ConfigFieldValues.setByField(cfg, "restSSLKeyPath", value);
-                    break;
+                    return true;
                 case "role":
                     ConfigFieldValues.setByField(cfg, "role", value);
-                    break;
+                    return true;
                 case "searchableAlarmTags":
                     cfg.setSearchableAlarmTags(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.core.CoreModuleConfig.searchableAlarmTags"));
-                    break;
+                    return true;
                 case "searchableLogsTags":
                     cfg.setSearchableLogsTags(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.core.CoreModuleConfig.searchableLogsTags"));
-                    break;
+                    return true;
                 case "searchableTracesTags":
                     cfg.setSearchableTracesTags(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.core.CoreModuleConfig.searchableTracesTags"));
-                    break;
+                    return true;
                 case "searchableTracesTagsWatcher":
                     cfg.setSearchableTracesTagsWatcher(ConfigFieldValues.referenceValue(value, SearchableTracesTagsWatcher.class, "org.apache.skywalking.oap.server.core.CoreModuleConfig.searchableTracesTagsWatcher"));
-                    break;
+                    return true;
                 case "serviceCacheRefreshInterval":
                     cfg.setServiceCacheRefreshInterval(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.core.CoreModuleConfig.serviceCacheRefreshInterval"));
-                    break;
+                    return true;
                 case "serviceNameMaxLength":
                     ConfigFieldValues.setByField(cfg, "serviceNameMaxLength", value);
-                    break;
+                    return true;
                 case "storageSessionTimeout":
                     ConfigFieldValues.setByField(cfg, "storageSessionTimeout", value);
-                    break;
+                    return true;
                 case "syncPeriodHttpUriRecognitionPattern":
                     ConfigFieldValues.setByField(cfg, "syncPeriodHttpUriRecognitionPattern", value);
-                    break;
+                    return true;
                 case "topNReportPeriod":
                     ConfigFieldValues.setByField(cfg, "topNReportPeriod", value);
-                    break;
+                    return true;
                 case "trainingPeriodHttpUriRecognitionPattern":
                     ConfigFieldValues.setByField(cfg, "trainingPeriodHttpUriRecognitionPattern", value);
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToAlarmModuleConfig(
             final AlarmModuleConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "DEFAULT_GRPC_TIMEOUT_SECONDS":
                     ConfigFieldValues.setByField(cfg, "DEFAULT_GRPC_TIMEOUT_SECONDS", value);
-                    break;
+                    return true;
                 case "DEFAULT_HTTP_TIMEOUT_SECONDS":
                     ConfigFieldValues.setByField(cfg, "DEFAULT_HTTP_TIMEOUT_SECONDS", value);
-                    break;
+                    return true;
                 case "grpcTimeout":
                     cfg.setGrpcTimeout(ConfigFieldValues.longValue(value, "org.apache.skywalking.oap.server.core.alarm.provider.AlarmModuleConfig.grpcTimeout"));
-                    break;
+                    return true;
                 case "httpTimeout":
                     cfg.setHttpTimeout(ConfigFieldValues.longValue(value, "org.apache.skywalking.oap.server.core.alarm.provider.AlarmModuleConfig.httpTimeout"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToExporterSetting(
             final ExporterSetting cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "bufferSize":
                     cfg.setBufferSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.exporter.provider.ExporterSetting.bufferSize"));
-                    break;
+                    return true;
                 case "enableGRPCMetrics":
                     cfg.setEnableGRPCMetrics(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.exporter.provider.ExporterSetting.enableGRPCMetrics"));
-                    break;
+                    return true;
                 case "enableKafkaLog":
                     cfg.setEnableKafkaLog(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.exporter.provider.ExporterSetting.enableKafkaLog"));
-                    break;
+                    return true;
                 case "enableKafkaTrace":
                     cfg.setEnableKafkaTrace(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.exporter.provider.ExporterSetting.enableKafkaTrace"));
-                    break;
+                    return true;
                 case "exportErrorStatusTraceOnly":
                     cfg.setExportErrorStatusTraceOnly(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.exporter.provider.ExporterSetting.exportErrorStatusTraceOnly"));
-                    break;
+                    return true;
                 case "gRPCTargetHost":
                     cfg.setGRPCTargetHost(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.exporter.provider.ExporterSetting.gRPCTargetHost"));
-                    break;
+                    return true;
                 case "gRPCTargetPort":
                     cfg.setGRPCTargetPort(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.exporter.provider.ExporterSetting.gRPCTargetPort"));
-                    break;
+                    return true;
                 case "kafkaBootstrapServers":
                     cfg.setKafkaBootstrapServers(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.exporter.provider.ExporterSetting.kafkaBootstrapServers"));
-                    break;
+                    return true;
                 case "kafkaProducerConfig":
                     cfg.setKafkaProducerConfig(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.exporter.provider.ExporterSetting.kafkaProducerConfig"));
-                    break;
+                    return true;
                 case "kafkaTopicLog":
                     cfg.setKafkaTopicLog(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.exporter.provider.ExporterSetting.kafkaTopicLog"));
-                    break;
+                    return true;
                 case "kafkaTopicTrace":
                     cfg.setKafkaTopicTrace(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.exporter.provider.ExporterSetting.kafkaTopicTrace"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToCiliumFetcherConfig(
             final CiliumFetcherConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "convertClientAsServerTraffic":
                     ConfigFieldValues.setByField(cfg, "convertClientAsServerTraffic", value);
-                    break;
+                    return true;
                 case "fetchFailureRetrySecond":
                     ConfigFieldValues.setByField(cfg, "fetchFailureRetrySecond", value);
-                    break;
+                    return true;
                 case "peerHost":
                     ConfigFieldValues.setByField(cfg, "peerHost", value);
-                    break;
+                    return true;
                 case "peerPort":
                     ConfigFieldValues.setByField(cfg, "peerPort", value);
-                    break;
+                    return true;
                 case "sslCaFile":
                     ConfigFieldValues.setByField(cfg, "sslCaFile", value);
-                    break;
+                    return true;
                 case "sslCertChainFile":
                     ConfigFieldValues.setByField(cfg, "sslCertChainFile", value);
-                    break;
+                    return true;
                 case "sslConnection":
                     ConfigFieldValues.setByField(cfg, "sslConnection", value);
-                    break;
+                    return true;
                 case "sslPrivateKeyFile":
                     ConfigFieldValues.setByField(cfg, "sslPrivateKeyFile", value);
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToHealthCheckerConfig(
             final HealthCheckerConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "checkIntervalSeconds":
                     ConfigFieldValues.setByField(cfg, "checkIntervalSeconds", value);
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToAsyncProfilerModuleConfig(
             final AsyncProfilerModuleConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "jfrMaxSize":
                     cfg.setJfrMaxSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.receiver.asyncprofiler.module.AsyncProfilerModuleConfig.jfrMaxSize"));
-                    break;
+                    return true;
                 case "memoryParserEnabled":
                     cfg.setMemoryParserEnabled(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.receiver.asyncprofiler.module.AsyncProfilerModuleConfig.memoryParserEnabled"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToAWSFirehoseReceiverModuleConfig(
             final AWSFirehoseReceiverModuleConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "acceptQueueSize":
                     ConfigFieldValues.setByField(cfg, "acceptQueueSize", value);
-                    break;
+                    return true;
                 case "contextPath":
                     ConfigFieldValues.setByField(cfg, "contextPath", value);
-                    break;
+                    return true;
                 case "enableTLS":
                     ConfigFieldValues.setByField(cfg, "enableTLS", value);
-                    break;
+                    return true;
                 case "firehoseAccessKey":
                     ConfigFieldValues.setByField(cfg, "firehoseAccessKey", value);
-                    break;
+                    return true;
                 case "host":
                     ConfigFieldValues.setByField(cfg, "host", value);
-                    break;
+                    return true;
                 case "idleTimeOut":
                     ConfigFieldValues.setByField(cfg, "idleTimeOut", value);
-                    break;
+                    return true;
                 case "maxRequestHeaderSize":
                     ConfigFieldValues.setByField(cfg, "maxRequestHeaderSize", value);
-                    break;
+                    return true;
                 case "port":
                     ConfigFieldValues.setByField(cfg, "port", value);
-                    break;
+                    return true;
                 case "tlsCertChainPath":
                     ConfigFieldValues.setByField(cfg, "tlsCertChainPath", value);
-                    break;
+                    return true;
                 case "tlsKeyPath":
                     ConfigFieldValues.setByField(cfg, "tlsKeyPath", value);
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToBrowserServiceModuleConfig(
             final BrowserServiceModuleConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "sampleRate":
                     cfg.setSampleRate(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.receiver.browser.provider.BrowserServiceModuleConfig.sampleRate"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToConfigurationDiscoveryModuleConfig(
             final ConfigurationDiscoveryModuleConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "disableMessageDigest":
                     cfg.setDisableMessageDigest(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.receiver.configuration.discovery.ConfigurationDiscoveryModuleConfig.disableMessageDigest"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToEBPFReceiverModuleConfig(
             final EBPFReceiverModuleConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "continuousPolicyCacheTimeout":
                     cfg.setContinuousPolicyCacheTimeout(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.receiver.ebpf.provider.EBPFReceiverModuleConfig.continuousPolicyCacheTimeout"));
-                    break;
+                    return true;
                 case "gRPCHost":
                     ConfigFieldValues.setByField(cfg, "gRPCHost", value);
-                    break;
+                    return true;
                 case "gRPCPort":
                     ConfigFieldValues.setByField(cfg, "gRPCPort", value);
-                    break;
+                    return true;
                 case "gRPCSslCertChainPath":
                     ConfigFieldValues.setByField(cfg, "gRPCSslCertChainPath", value);
-                    break;
+                    return true;
                 case "gRPCSslEnabled":
                     ConfigFieldValues.setByField(cfg, "gRPCSslEnabled", value);
-                    break;
+                    return true;
                 case "gRPCSslKeyPath":
                     ConfigFieldValues.setByField(cfg, "gRPCSslKeyPath", value);
-                    break;
+                    return true;
                 case "gRPCSslTrustedCAsPath":
                     ConfigFieldValues.setByField(cfg, "gRPCSslTrustedCAsPath", value);
-                    break;
+                    return true;
                 case "gRPCThreadPoolSize":
                     ConfigFieldValues.setByField(cfg, "gRPCThreadPoolSize", value);
-                    break;
+                    return true;
                 case "maxConcurrentCallsPerConnection":
                     ConfigFieldValues.setByField(cfg, "maxConcurrentCallsPerConnection", value);
-                    break;
+                    return true;
                 case "maxMessageSize":
                     ConfigFieldValues.setByField(cfg, "maxMessageSize", value);
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToEnvoyMetricReceiverConfig(
             final EnvoyMetricReceiverConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "acceptMetricsService":
                     ConfigFieldValues.setByField(cfg, "acceptMetricsService", value);
-                    break;
+                    return true;
                 case "alsHTTPAnalysis":
                     ConfigFieldValues.setByField(cfg, "alsHTTPAnalysis", value);
-                    break;
+                    return true;
                 case "alsTCPAnalysis":
                     ConfigFieldValues.setByField(cfg, "alsTCPAnalysis", value);
-                    break;
+                    return true;
                 case "clusterManagerMetricsAdapter":
                     ConfigFieldValues.setByField(cfg, "clusterManagerMetricsAdapter", value);
-                    break;
+                    return true;
                 case "enabledEnvoyMetricsRules":
                     ConfigFieldValues.setByField(cfg, "enabledEnvoyMetricsRules", value);
-                    break;
+                    return true;
                 case "gRPCHost":
                     ConfigFieldValues.setByField(cfg, "gRPCHost", value);
-                    break;
+                    return true;
                 case "gRPCPort":
                     ConfigFieldValues.setByField(cfg, "gRPCPort", value);
-                    break;
+                    return true;
                 case "gRPCSslCertChainPath":
                     ConfigFieldValues.setByField(cfg, "gRPCSslCertChainPath", value);
-                    break;
+                    return true;
                 case "gRPCSslEnabled":
                     ConfigFieldValues.setByField(cfg, "gRPCSslEnabled", value);
-                    break;
+                    return true;
                 case "gRPCSslKeyPath":
                     ConfigFieldValues.setByField(cfg, "gRPCSslKeyPath", value);
-                    break;
+                    return true;
                 case "gRPCSslTrustedCAsPath":
                     ConfigFieldValues.setByField(cfg, "gRPCSslTrustedCAsPath", value);
-                    break;
+                    return true;
                 case "gRPCThreadPoolSize":
                     ConfigFieldValues.setByField(cfg, "gRPCThreadPoolSize", value);
-                    break;
+                    return true;
                 case "istioServiceEntryIgnoredNamespaces":
                     ConfigFieldValues.setByField(cfg, "istioServiceEntryIgnoredNamespaces", value);
-                    break;
+                    return true;
                 case "istioServiceNameRule":
                     ConfigFieldValues.setByField(cfg, "istioServiceNameRule", value);
-                    break;
+                    return true;
                 case "k8sServiceNameRule":
                     ConfigFieldValues.setByField(cfg, "k8sServiceNameRule", value);
-                    break;
+                    return true;
                 case "listenerMetricsAdapter":
                     ConfigFieldValues.setByField(cfg, "listenerMetricsAdapter", value);
-                    break;
+                    return true;
                 case "maxConcurrentCallsPerConnection":
                     ConfigFieldValues.setByField(cfg, "maxConcurrentCallsPerConnection", value);
-                    break;
+                    return true;
                 case "maxMessageSize":
                     ConfigFieldValues.setByField(cfg, "maxMessageSize", value);
-                    break;
+                    return true;
                 case "serviceMetaInfoFactory":
                     ConfigFieldValues.setByField(cfg, "serviceMetaInfoFactory", value);
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToOtelMetricReceiverConfig(
             final OtelMetricReceiverConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "OTLP_TRACE_STORAGE_OTLP":
                     ConfigFieldValues.setByField(cfg, "OTLP_TRACE_STORAGE_OTLP", value);
-                    break;
+                    return true;
                 case "OTLP_TRACE_STORAGE_ZIPKIN":
                     ConfigFieldValues.setByField(cfg, "OTLP_TRACE_STORAGE_ZIPKIN", value);
-                    break;
+                    return true;
                 case "enabledHandlers":
                     cfg.setEnabledHandlers(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.otel.OtelMetricReceiverConfig.enabledHandlers"));
-                    break;
+                    return true;
                 case "enabledOtelMetricsRules":
                     ConfigFieldValues.setByField(cfg, "enabledOtelMetricsRules", value);
-                    break;
+                    return true;
                 case "log":
                     ConfigFieldValues.setByField(cfg, "log", value);
-                    break;
+                    return true;
                 case "otlpLogSearchableTags":
                     cfg.setOtlpLogSearchableTags(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.otel.OtelMetricReceiverConfig.otlpLogSearchableTags"));
-                    break;
+                    return true;
                 case "otlpServiceGroupKeys":
                     cfg.setOtlpServiceGroupKeys(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.otel.OtelMetricReceiverConfig.otlpServiceGroupKeys"));
-                    break;
+                    return true;
                 case "otlpTraceMaxSpansPerSecond":
                     cfg.setOtlpTraceMaxSpansPerSecond(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.receiver.otel.OtelMetricReceiverConfig.otlpTraceMaxSpansPerSecond"));
-                    break;
+                    return true;
                 case "otlpTraceSampleRate":
                     cfg.setOtlpTraceSampleRate(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.receiver.otel.OtelMetricReceiverConfig.otlpTraceSampleRate"));
-                    break;
+                    return true;
                 case "otlpTraceSearchableTags":
                     cfg.setOtlpTraceSearchableTags(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.otel.OtelMetricReceiverConfig.otlpTraceSearchableTags"));
-                    break;
+                    return true;
                 case "otlpTraceStorage":
                     cfg.setOtlpTraceStorage(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.otel.OtelMetricReceiverConfig.otlpTraceStorage"));
-                    break;
+                    return true;
                 case "otlpTracesListResultTags":
                     cfg.setOtlpTracesListResultTags(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.otel.OtelMetricReceiverConfig.otlpTracesListResultTags"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToPprofModuleConfig(
             final PprofModuleConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "memoryParserEnabled":
                     cfg.setMemoryParserEnabled(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.receiver.pprof.module.PprofModuleConfig.memoryParserEnabled"));
-                    break;
+                    return true;
                 case "pprofMaxSize":
                     cfg.setPprofMaxSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.receiver.pprof.module.PprofModuleConfig.pprofMaxSize"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void copyToProfileModuleConfig(
+            final ProfileModuleConfig cfg, final Properties src,
+            final String moduleName, final String providerName) throws IllegalAccessException {
+        copySettings(src, moduleName, providerName, (key, value) -> {
+            switch (key) {
+                case "profileMaxSize":
+                    cfg.setProfileMaxSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.receiver.profile.module.ProfileModuleConfig.profileMaxSize"));
+                    return true;
+                default:
+                    return false;
+            }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToSharingServerConfig(
             final SharingServerConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "authentication":
                     cfg.setAuthentication(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.sharing.server.SharingServerConfig.authentication"));
-                    break;
+                    return true;
                 case "gRPCHost":
                     cfg.setGRPCHost(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.sharing.server.SharingServerConfig.gRPCHost"));
-                    break;
+                    return true;
                 case "gRPCPort":
                     cfg.setGRPCPort(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.receiver.sharing.server.SharingServerConfig.gRPCPort"));
-                    break;
+                    return true;
                 case "gRPCSslCertChainPath":
                     cfg.setGRPCSslCertChainPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.sharing.server.SharingServerConfig.gRPCSslCertChainPath"));
-                    break;
+                    return true;
                 case "gRPCSslEnabled":
                     cfg.setGRPCSslEnabled(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.receiver.sharing.server.SharingServerConfig.gRPCSslEnabled"));
-                    break;
+                    return true;
                 case "gRPCSslKeyPath":
                     cfg.setGRPCSslKeyPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.sharing.server.SharingServerConfig.gRPCSslKeyPath"));
-                    break;
+                    return true;
                 case "gRPCSslTrustedCAsPath":
                     cfg.setGRPCSslTrustedCAsPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.sharing.server.SharingServerConfig.gRPCSslTrustedCAsPath"));
-                    break;
+                    return true;
                 case "gRPCThreadPoolSize":
                     cfg.setGRPCThreadPoolSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.receiver.sharing.server.SharingServerConfig.gRPCThreadPoolSize"));
-                    break;
+                    return true;
                 case "httpMaxRequestHeaderSize":
                     cfg.setHttpMaxRequestHeaderSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.receiver.sharing.server.SharingServerConfig.httpMaxRequestHeaderSize"));
-                    break;
+                    return true;
                 case "maxConcurrentCallsPerConnection":
                     cfg.setMaxConcurrentCallsPerConnection(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.receiver.sharing.server.SharingServerConfig.maxConcurrentCallsPerConnection"));
-                    break;
+                    return true;
                 case "maxMessageSize":
                     cfg.setMaxMessageSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.receiver.sharing.server.SharingServerConfig.maxMessageSize"));
-                    break;
+                    return true;
                 case "restAcceptQueueSize":
                     cfg.setRestAcceptQueueSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.receiver.sharing.server.SharingServerConfig.restAcceptQueueSize"));
-                    break;
+                    return true;
                 case "restContextPath":
                     cfg.setRestContextPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.sharing.server.SharingServerConfig.restContextPath"));
-                    break;
+                    return true;
                 case "restHost":
                     cfg.setRestHost(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.sharing.server.SharingServerConfig.restHost"));
-                    break;
+                    return true;
                 case "restIdleTimeOut":
                     cfg.setRestIdleTimeOut(ConfigFieldValues.longValue(value, "org.apache.skywalking.oap.server.receiver.sharing.server.SharingServerConfig.restIdleTimeOut"));
-                    break;
+                    return true;
                 case "restPort":
                     cfg.setRestPort(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.receiver.sharing.server.SharingServerConfig.restPort"));
-                    break;
+                    return true;
                 case "restSSLCertChainPath":
                     cfg.setRestSSLCertChainPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.sharing.server.SharingServerConfig.restSSLCertChainPath"));
-                    break;
+                    return true;
                 case "restSSLEnabled":
                     cfg.setRestSSLEnabled(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.receiver.sharing.server.SharingServerConfig.restSSLEnabled"));
-                    break;
+                    return true;
                 case "restSSLKeyPath":
                     cfg.setRestSSLKeyPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.sharing.server.SharingServerConfig.restSSLKeyPath"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToTelegrafModuleConfig(
             final TelegrafModuleConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "CONFIG_PATH":
                     ConfigFieldValues.setByField(cfg, "CONFIG_PATH", value);
-                    break;
+                    return true;
                 case "activeFiles":
                     cfg.setActiveFiles(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.telegraf.provider.TelegrafModuleConfig.activeFiles"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToZabbixModuleConfig(
             final ZabbixModuleConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "CONFIG_PATH":
                     ConfigFieldValues.setByField(cfg, "CONFIG_PATH", value);
-                    break;
+                    return true;
                 case "activeFiles":
                     cfg.setActiveFiles(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.zabbix.provider.ZabbixModuleConfig.activeFiles"));
-                    break;
+                    return true;
                 case "host":
                     cfg.setHost(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.zabbix.provider.ZabbixModuleConfig.host"));
-                    break;
+                    return true;
                 case "port":
                     cfg.setPort(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.receiver.zabbix.provider.ZabbixModuleConfig.port"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToZipkinReceiverConfig(
             final ZipkinReceiverConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "DEFAULT_SEARCHABLE_TAG_KEYS":
                     ConfigFieldValues.setByField(cfg, "DEFAULT_SEARCHABLE_TAG_KEYS", value);
-                    break;
+                    return true;
                 case "enableHttpCollector":
                     cfg.setEnableHttpCollector(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.receiver.zipkin.ZipkinReceiverConfig.enableHttpCollector"));
-                    break;
+                    return true;
                 case "enableKafkaCollector":
                     cfg.setEnableKafkaCollector(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.receiver.zipkin.ZipkinReceiverConfig.enableKafkaCollector"));
-                    break;
+                    return true;
                 case "kafkaBootstrapServers":
                     cfg.setKafkaBootstrapServers(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.zipkin.ZipkinReceiverConfig.kafkaBootstrapServers"));
-                    break;
+                    return true;
                 case "kafkaConsumerConfig":
                     cfg.setKafkaConsumerConfig(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.zipkin.ZipkinReceiverConfig.kafkaConsumerConfig"));
-                    break;
+                    return true;
                 case "kafkaConsumers":
                     cfg.setKafkaConsumers(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.receiver.zipkin.ZipkinReceiverConfig.kafkaConsumers"));
-                    break;
+                    return true;
                 case "kafkaGroupId":
                     cfg.setKafkaGroupId(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.zipkin.ZipkinReceiverConfig.kafkaGroupId"));
-                    break;
+                    return true;
                 case "kafkaHandlerThreadPoolQueueSize":
                     cfg.setKafkaHandlerThreadPoolQueueSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.receiver.zipkin.ZipkinReceiverConfig.kafkaHandlerThreadPoolQueueSize"));
-                    break;
+                    return true;
                 case "kafkaHandlerThreadPoolSize":
                     cfg.setKafkaHandlerThreadPoolSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.receiver.zipkin.ZipkinReceiverConfig.kafkaHandlerThreadPoolSize"));
-                    break;
+                    return true;
                 case "kafkaTopic":
                     cfg.setKafkaTopic(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.zipkin.ZipkinReceiverConfig.kafkaTopic"));
-                    break;
+                    return true;
                 case "maxSpansPerSecond":
                     cfg.setMaxSpansPerSecond(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.receiver.zipkin.ZipkinReceiverConfig.maxSpansPerSecond"));
-                    break;
+                    return true;
                 case "restAcceptQueueSize":
                     cfg.setRestAcceptQueueSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.receiver.zipkin.ZipkinReceiverConfig.restAcceptQueueSize"));
-                    break;
+                    return true;
                 case "restContextPath":
                     cfg.setRestContextPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.zipkin.ZipkinReceiverConfig.restContextPath"));
-                    break;
+                    return true;
                 case "restHost":
                     cfg.setRestHost(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.zipkin.ZipkinReceiverConfig.restHost"));
-                    break;
+                    return true;
                 case "restIdleTimeOut":
                     cfg.setRestIdleTimeOut(ConfigFieldValues.longValue(value, "org.apache.skywalking.oap.server.receiver.zipkin.ZipkinReceiverConfig.restIdleTimeOut"));
-                    break;
+                    return true;
                 case "restPort":
                     cfg.setRestPort(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.receiver.zipkin.ZipkinReceiverConfig.restPort"));
-                    break;
+                    return true;
                 case "restSSLCertChainPath":
                     cfg.setRestSSLCertChainPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.zipkin.ZipkinReceiverConfig.restSSLCertChainPath"));
-                    break;
+                    return true;
                 case "restSSLEnabled":
                     cfg.setRestSSLEnabled(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.receiver.zipkin.ZipkinReceiverConfig.restSSLEnabled"));
-                    break;
+                    return true;
                 case "restSSLKeyPath":
                     cfg.setRestSSLKeyPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.zipkin.ZipkinReceiverConfig.restSSLKeyPath"));
-                    break;
+                    return true;
                 case "sampleRate":
                     cfg.setSampleRate(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.receiver.zipkin.ZipkinReceiverConfig.sampleRate"));
-                    break;
+                    return true;
                 case "searchableTracesTags":
                     cfg.setSearchableTracesTags(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.zipkin.ZipkinReceiverConfig.searchableTracesTags"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToBanyanDBStorageConfig(
             final BanyanDBStorageConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "global":
                     cfg.setGlobal(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.Global.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig.global"));
-                    break;
+                    return true;
                 case "metadata":
                     cfg.setMetadata(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.Metadata.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig.metadata"));
-                    break;
+                    return true;
                 case "metricsDay":
                     cfg.setMetricsDay(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.MetricsDay.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig.metricsDay"));
-                    break;
+                    return true;
                 case "metricsHour":
                     cfg.setMetricsHour(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.MetricsHour.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig.metricsHour"));
-                    break;
+                    return true;
                 case "metricsMin":
                     cfg.setMetricsMin(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.MetricsMin.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig.metricsMin"));
-                    break;
+                    return true;
                 case "otlpTrace":
                     cfg.setOtlpTrace(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.OtlpTrace.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig.otlpTrace"));
-                    break;
+                    return true;
                 case "property":
                     cfg.setProperty(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.Property.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig.property"));
-                    break;
+                    return true;
                 case "recordsAIAgent":
                     cfg.setRecordsAIAgent(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.RecordsAIAgent.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig.recordsAIAgent"));
-                    break;
+                    return true;
                 case "recordsBrowserErrorLog":
                     cfg.setRecordsBrowserErrorLog(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.RecordsBrowserErrorLog.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig.recordsBrowserErrorLog"));
-                    break;
+                    return true;
                 case "recordsLog":
                     cfg.setRecordsLog(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.RecordsLog.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig.recordsLog"));
-                    break;
+                    return true;
                 case "recordsNormal":
                     cfg.setRecordsNormal(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.RecordsNormal.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig.recordsNormal"));
-                    break;
+                    return true;
                 case "recordsTrace":
                     cfg.setRecordsTrace(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.RecordsTrace.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig.recordsTrace"));
-                    break;
+                    return true;
                 case "recordsZipkinTrace":
                     cfg.setRecordsZipkinTrace(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.RecordsZipkinTrace.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig.recordsZipkinTrace"));
-                    break;
+                    return true;
                 case "topNConfigs":
                     cfg.setTopNConfigs(ConfigFieldValues.referenceValue(value, Map.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig.topNConfigs"));
-                    break;
+                    return true;
                 case "trace":
                     cfg.setTrace(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.Trace.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig.trace"));
-                    break;
+                    return true;
                 case "zipkinTrace":
                     cfg.setZipkinTrace(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.ZipkinTrace.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig.zipkinTrace"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToMetadata(
             final BanyanDBStorageConfig.Metadata cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "additionalLifecycleStages":
                     cfg.setAdditionalLifecycleStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.additionalLifecycleStages"));
-                    break;
+                    return true;
                 case "defaultQueryStages":
                     cfg.setDefaultQueryStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.defaultQueryStages"));
-                    break;
+                    return true;
                 case "enableColdStage":
                     cfg.setEnableColdStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableColdStage"));
-                    break;
+                    return true;
                 case "enableWarmStage":
                     cfg.setEnableWarmStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableWarmStage"));
-                    break;
+                    return true;
                 case "replicas":
                     cfg.setReplicas(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.replicas"));
-                    break;
+                    return true;
                 case "segmentInterval":
                     cfg.setSegmentInterval(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.segmentInterval"));
-                    break;
+                    return true;
                 case "shardNum":
                     cfg.setShardNum(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.shardNum"));
-                    break;
+                    return true;
                 case "tracePipeline":
                     cfg.setTracePipeline(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.TracePipeline.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.tracePipeline"));
-                    break;
+                    return true;
                 case "ttl":
                     cfg.setTtl(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.ttl"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToMetricsDay(
             final BanyanDBStorageConfig.MetricsDay cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "additionalLifecycleStages":
                     cfg.setAdditionalLifecycleStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.additionalLifecycleStages"));
-                    break;
+                    return true;
                 case "defaultQueryStages":
                     cfg.setDefaultQueryStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.defaultQueryStages"));
-                    break;
+                    return true;
                 case "enableColdStage":
                     cfg.setEnableColdStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableColdStage"));
-                    break;
+                    return true;
                 case "enableWarmStage":
                     cfg.setEnableWarmStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableWarmStage"));
-                    break;
+                    return true;
                 case "replicas":
                     cfg.setReplicas(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.replicas"));
-                    break;
+                    return true;
                 case "segmentInterval":
                     cfg.setSegmentInterval(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.segmentInterval"));
-                    break;
+                    return true;
                 case "shardNum":
                     cfg.setShardNum(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.shardNum"));
-                    break;
+                    return true;
                 case "tracePipeline":
                     cfg.setTracePipeline(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.TracePipeline.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.tracePipeline"));
-                    break;
+                    return true;
                 case "ttl":
                     cfg.setTtl(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.ttl"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToMetricsHour(
             final BanyanDBStorageConfig.MetricsHour cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "additionalLifecycleStages":
                     cfg.setAdditionalLifecycleStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.additionalLifecycleStages"));
-                    break;
+                    return true;
                 case "defaultQueryStages":
                     cfg.setDefaultQueryStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.defaultQueryStages"));
-                    break;
+                    return true;
                 case "enableColdStage":
                     cfg.setEnableColdStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableColdStage"));
-                    break;
+                    return true;
                 case "enableWarmStage":
                     cfg.setEnableWarmStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableWarmStage"));
-                    break;
+                    return true;
                 case "replicas":
                     cfg.setReplicas(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.replicas"));
-                    break;
+                    return true;
                 case "segmentInterval":
                     cfg.setSegmentInterval(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.segmentInterval"));
-                    break;
+                    return true;
                 case "shardNum":
                     cfg.setShardNum(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.shardNum"));
-                    break;
+                    return true;
                 case "tracePipeline":
                     cfg.setTracePipeline(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.TracePipeline.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.tracePipeline"));
-                    break;
+                    return true;
                 case "ttl":
                     cfg.setTtl(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.ttl"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToMetricsMin(
             final BanyanDBStorageConfig.MetricsMin cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "additionalLifecycleStages":
                     cfg.setAdditionalLifecycleStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.additionalLifecycleStages"));
-                    break;
+                    return true;
                 case "defaultQueryStages":
                     cfg.setDefaultQueryStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.defaultQueryStages"));
-                    break;
+                    return true;
                 case "enableColdStage":
                     cfg.setEnableColdStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableColdStage"));
-                    break;
+                    return true;
                 case "enableWarmStage":
                     cfg.setEnableWarmStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableWarmStage"));
-                    break;
+                    return true;
                 case "replicas":
                     cfg.setReplicas(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.replicas"));
-                    break;
+                    return true;
                 case "segmentInterval":
                     cfg.setSegmentInterval(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.segmentInterval"));
-                    break;
+                    return true;
                 case "shardNum":
                     cfg.setShardNum(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.shardNum"));
-                    break;
+                    return true;
                 case "tracePipeline":
                     cfg.setTracePipeline(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.TracePipeline.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.tracePipeline"));
-                    break;
+                    return true;
                 case "ttl":
                     cfg.setTtl(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.ttl"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToOtlpTrace(
             final BanyanDBStorageConfig.OtlpTrace cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "additionalLifecycleStages":
                     cfg.setAdditionalLifecycleStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.additionalLifecycleStages"));
-                    break;
+                    return true;
                 case "defaultQueryStages":
                     cfg.setDefaultQueryStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.defaultQueryStages"));
-                    break;
+                    return true;
                 case "enableColdStage":
                     cfg.setEnableColdStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableColdStage"));
-                    break;
+                    return true;
                 case "enableWarmStage":
                     cfg.setEnableWarmStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableWarmStage"));
-                    break;
+                    return true;
                 case "replicas":
                     cfg.setReplicas(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.replicas"));
-                    break;
+                    return true;
                 case "segmentInterval":
                     cfg.setSegmentInterval(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.segmentInterval"));
-                    break;
+                    return true;
                 case "shardNum":
                     cfg.setShardNum(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.shardNum"));
-                    break;
+                    return true;
                 case "tracePipeline":
                     cfg.setTracePipeline(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.TracePipeline.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.tracePipeline"));
-                    break;
+                    return true;
                 case "ttl":
                     cfg.setTtl(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.ttl"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToProperty(
             final BanyanDBStorageConfig.Property cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "additionalLifecycleStages":
                     cfg.setAdditionalLifecycleStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.additionalLifecycleStages"));
-                    break;
+                    return true;
                 case "defaultQueryStages":
                     cfg.setDefaultQueryStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.defaultQueryStages"));
-                    break;
+                    return true;
                 case "enableColdStage":
                     cfg.setEnableColdStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableColdStage"));
-                    break;
+                    return true;
                 case "enableWarmStage":
                     cfg.setEnableWarmStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableWarmStage"));
-                    break;
+                    return true;
                 case "replicas":
                     cfg.setReplicas(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.replicas"));
-                    break;
+                    return true;
                 case "segmentInterval":
                     cfg.setSegmentInterval(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.segmentInterval"));
-                    break;
+                    return true;
                 case "shardNum":
                     cfg.setShardNum(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.shardNum"));
-                    break;
+                    return true;
                 case "tracePipeline":
                     cfg.setTracePipeline(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.TracePipeline.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.tracePipeline"));
-                    break;
+                    return true;
                 case "ttl":
                     cfg.setTtl(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.ttl"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToRecordsAIAgent(
             final BanyanDBStorageConfig.RecordsAIAgent cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "additionalLifecycleStages":
                     cfg.setAdditionalLifecycleStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.additionalLifecycleStages"));
-                    break;
+                    return true;
                 case "defaultQueryStages":
                     cfg.setDefaultQueryStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.defaultQueryStages"));
-                    break;
+                    return true;
                 case "enableColdStage":
                     cfg.setEnableColdStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableColdStage"));
-                    break;
+                    return true;
                 case "enableWarmStage":
                     cfg.setEnableWarmStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableWarmStage"));
-                    break;
+                    return true;
                 case "replicas":
                     cfg.setReplicas(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.replicas"));
-                    break;
+                    return true;
                 case "segmentInterval":
                     cfg.setSegmentInterval(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.segmentInterval"));
-                    break;
+                    return true;
                 case "shardNum":
                     cfg.setShardNum(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.shardNum"));
-                    break;
+                    return true;
                 case "tracePipeline":
                     cfg.setTracePipeline(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.TracePipeline.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.tracePipeline"));
-                    break;
+                    return true;
                 case "ttl":
                     cfg.setTtl(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.ttl"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToRecordsBrowserErrorLog(
             final BanyanDBStorageConfig.RecordsBrowserErrorLog cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "additionalLifecycleStages":
                     cfg.setAdditionalLifecycleStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.additionalLifecycleStages"));
-                    break;
+                    return true;
                 case "defaultQueryStages":
                     cfg.setDefaultQueryStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.defaultQueryStages"));
-                    break;
+                    return true;
                 case "enableColdStage":
                     cfg.setEnableColdStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableColdStage"));
-                    break;
+                    return true;
                 case "enableWarmStage":
                     cfg.setEnableWarmStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableWarmStage"));
-                    break;
+                    return true;
                 case "replicas":
                     cfg.setReplicas(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.replicas"));
-                    break;
+                    return true;
                 case "segmentInterval":
                     cfg.setSegmentInterval(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.segmentInterval"));
-                    break;
+                    return true;
                 case "shardNum":
                     cfg.setShardNum(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.shardNum"));
-                    break;
+                    return true;
                 case "tracePipeline":
                     cfg.setTracePipeline(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.TracePipeline.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.tracePipeline"));
-                    break;
+                    return true;
                 case "ttl":
                     cfg.setTtl(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.ttl"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToRecordsLog(
             final BanyanDBStorageConfig.RecordsLog cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "additionalLifecycleStages":
                     cfg.setAdditionalLifecycleStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.additionalLifecycleStages"));
-                    break;
+                    return true;
                 case "defaultQueryStages":
                     cfg.setDefaultQueryStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.defaultQueryStages"));
-                    break;
+                    return true;
                 case "enableColdStage":
                     cfg.setEnableColdStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableColdStage"));
-                    break;
+                    return true;
                 case "enableWarmStage":
                     cfg.setEnableWarmStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableWarmStage"));
-                    break;
+                    return true;
                 case "replicas":
                     cfg.setReplicas(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.replicas"));
-                    break;
+                    return true;
                 case "segmentInterval":
                     cfg.setSegmentInterval(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.segmentInterval"));
-                    break;
+                    return true;
                 case "shardNum":
                     cfg.setShardNum(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.shardNum"));
-                    break;
+                    return true;
                 case "tracePipeline":
                     cfg.setTracePipeline(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.TracePipeline.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.tracePipeline"));
-                    break;
+                    return true;
                 case "ttl":
                     cfg.setTtl(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.ttl"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToRecordsNormal(
             final BanyanDBStorageConfig.RecordsNormal cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "additionalLifecycleStages":
                     cfg.setAdditionalLifecycleStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.additionalLifecycleStages"));
-                    break;
+                    return true;
                 case "defaultQueryStages":
                     cfg.setDefaultQueryStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.defaultQueryStages"));
-                    break;
+                    return true;
                 case "enableColdStage":
                     cfg.setEnableColdStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableColdStage"));
-                    break;
+                    return true;
                 case "enableWarmStage":
                     cfg.setEnableWarmStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableWarmStage"));
-                    break;
+                    return true;
                 case "replicas":
                     cfg.setReplicas(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.replicas"));
-                    break;
+                    return true;
                 case "segmentInterval":
                     cfg.setSegmentInterval(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.segmentInterval"));
-                    break;
+                    return true;
                 case "shardNum":
                     cfg.setShardNum(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.shardNum"));
-                    break;
+                    return true;
                 case "tracePipeline":
                     cfg.setTracePipeline(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.TracePipeline.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.tracePipeline"));
-                    break;
+                    return true;
                 case "ttl":
                     cfg.setTtl(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.ttl"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToRecordsTrace(
             final BanyanDBStorageConfig.RecordsTrace cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "additionalLifecycleStages":
                     cfg.setAdditionalLifecycleStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.additionalLifecycleStages"));
-                    break;
+                    return true;
                 case "defaultQueryStages":
                     cfg.setDefaultQueryStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.defaultQueryStages"));
-                    break;
+                    return true;
                 case "enableColdStage":
                     cfg.setEnableColdStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableColdStage"));
-                    break;
+                    return true;
                 case "enableWarmStage":
                     cfg.setEnableWarmStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableWarmStage"));
-                    break;
+                    return true;
                 case "replicas":
                     cfg.setReplicas(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.replicas"));
-                    break;
+                    return true;
                 case "segmentInterval":
                     cfg.setSegmentInterval(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.segmentInterval"));
-                    break;
+                    return true;
                 case "shardNum":
                     cfg.setShardNum(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.shardNum"));
-                    break;
+                    return true;
                 case "tracePipeline":
                     cfg.setTracePipeline(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.TracePipeline.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.tracePipeline"));
-                    break;
+                    return true;
                 case "ttl":
                     cfg.setTtl(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.ttl"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToRecordsZipkinTrace(
             final BanyanDBStorageConfig.RecordsZipkinTrace cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "additionalLifecycleStages":
                     cfg.setAdditionalLifecycleStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.additionalLifecycleStages"));
-                    break;
+                    return true;
                 case "defaultQueryStages":
                     cfg.setDefaultQueryStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.defaultQueryStages"));
-                    break;
+                    return true;
                 case "enableColdStage":
                     cfg.setEnableColdStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableColdStage"));
-                    break;
+                    return true;
                 case "enableWarmStage":
                     cfg.setEnableWarmStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableWarmStage"));
-                    break;
+                    return true;
                 case "replicas":
                     cfg.setReplicas(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.replicas"));
-                    break;
+                    return true;
                 case "segmentInterval":
                     cfg.setSegmentInterval(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.segmentInterval"));
-                    break;
+                    return true;
                 case "shardNum":
                     cfg.setShardNum(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.shardNum"));
-                    break;
+                    return true;
                 case "tracePipeline":
                     cfg.setTracePipeline(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.TracePipeline.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.tracePipeline"));
-                    break;
+                    return true;
                 case "ttl":
                     cfg.setTtl(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.ttl"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToTrace(
             final BanyanDBStorageConfig.Trace cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "additionalLifecycleStages":
                     cfg.setAdditionalLifecycleStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.additionalLifecycleStages"));
-                    break;
+                    return true;
                 case "defaultQueryStages":
                     cfg.setDefaultQueryStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.defaultQueryStages"));
-                    break;
+                    return true;
                 case "enableColdStage":
                     cfg.setEnableColdStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableColdStage"));
-                    break;
+                    return true;
                 case "enableWarmStage":
                     cfg.setEnableWarmStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableWarmStage"));
-                    break;
+                    return true;
                 case "replicas":
                     cfg.setReplicas(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.replicas"));
-                    break;
+                    return true;
                 case "segmentInterval":
                     cfg.setSegmentInterval(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.segmentInterval"));
-                    break;
+                    return true;
                 case "shardNum":
                     cfg.setShardNum(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.shardNum"));
-                    break;
+                    return true;
                 case "tracePipeline":
                     cfg.setTracePipeline(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.TracePipeline.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.tracePipeline"));
-                    break;
+                    return true;
                 case "ttl":
                     cfg.setTtl(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.ttl"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToZipkinTrace(
             final BanyanDBStorageConfig.ZipkinTrace cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "additionalLifecycleStages":
                     cfg.setAdditionalLifecycleStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.additionalLifecycleStages"));
-                    break;
+                    return true;
                 case "defaultQueryStages":
                     cfg.setDefaultQueryStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.defaultQueryStages"));
-                    break;
+                    return true;
                 case "enableColdStage":
                     cfg.setEnableColdStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableColdStage"));
-                    break;
+                    return true;
                 case "enableWarmStage":
                     cfg.setEnableWarmStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableWarmStage"));
-                    break;
+                    return true;
                 case "replicas":
                     cfg.setReplicas(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.replicas"));
-                    break;
+                    return true;
                 case "segmentInterval":
                     cfg.setSegmentInterval(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.segmentInterval"));
-                    break;
+                    return true;
                 case "shardNum":
                     cfg.setShardNum(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.shardNum"));
-                    break;
+                    return true;
                 case "tracePipeline":
                     cfg.setTracePipeline(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.TracePipeline.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.tracePipeline"));
-                    break;
+                    return true;
                 case "ttl":
                     cfg.setTtl(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.ttl"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToPrometheusConfig(
             final PrometheusConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "host":
                     cfg.setHost(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.telemetry.prometheus.PrometheusConfig.host"));
-                    break;
+                    return true;
                 case "port":
                     cfg.setPort(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.telemetry.prometheus.PrometheusConfig.port"));
-                    break;
+                    return true;
                 case "sslCertChainPath":
                     cfg.setSslCertChainPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.telemetry.prometheus.PrometheusConfig.sslCertChainPath"));
-                    break;
+                    return true;
                 case "sslEnabled":
                     cfg.setSslEnabled(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.telemetry.prometheus.PrometheusConfig.sslEnabled"));
-                    break;
+                    return true;
                 case "sslKeyPath":
                     cfg.setSslKeyPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.telemetry.prometheus.PrometheusConfig.sslKeyPath"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToTraceAnalyzerModuleConfig(
             final TraceAnalyzerModuleConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "dedupCapacity":
                     cfg.setDedupCapacity(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.trace.analyzer.v2.provider.TraceAnalyzerModuleConfig.dedupCapacity"));
-                    break;
+                    return true;
                 case "dedupWindow":
                     cfg.setDedupWindow(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.trace.analyzer.v2.provider.TraceAnalyzerModuleConfig.dedupWindow"));
-                    break;
+                    return true;
                 case "nativeTalFiles":
                     cfg.setNativeTalFiles(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.trace.analyzer.v2.provider.TraceAnalyzerModuleConfig.nativeTalFiles"));
-                    break;
+                    return true;
                 case "pairingSamplePercent":
                     cfg.setPairingSamplePercent(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.trace.analyzer.v2.provider.TraceAnalyzerModuleConfig.pairingSamplePercent"));
-                    break;
+                    return true;
                 case "talFiles":
                     cfg.setTalFiles(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.trace.analyzer.v2.provider.TraceAnalyzerModuleConfig.talFiles"));
-                    break;
+                    return true;
                 case "talPath":
                     cfg.setTalPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.trace.analyzer.v2.provider.TraceAnalyzerModuleConfig.talPath"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToModel(
             final GenAIConfig.Model cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "aliases":
                     cfg.setAliases(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.analyzer.genai.config.GenAIConfig$Model.aliases"));
-                    break;
+                    return true;
                 case "inputEstimatedCostPerM":
                     cfg.setInputEstimatedCostPerM(ConfigFieldValues.doubleValue(value, "org.apache.skywalking.oap.analyzer.genai.config.GenAIConfig$Model.inputEstimatedCostPerM"));
-                    break;
+                    return true;
                 case "name":
                     cfg.setName(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.analyzer.genai.config.GenAIConfig$Model.name"));
-                    break;
+                    return true;
                 case "outputEstimatedCostPerM":
                     cfg.setOutputEstimatedCostPerM(ConfigFieldValues.doubleValue(value, "org.apache.skywalking.oap.analyzer.genai.config.GenAIConfig$Model.outputEstimatedCostPerM"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToProvider(
             final GenAIConfig.Provider cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "baseUrl":
                     cfg.setBaseUrl(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.analyzer.genai.config.GenAIConfig$Provider.baseUrl"));
-                    break;
+                    return true;
                 case "models":
                     cfg.setModels(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.analyzer.genai.config.GenAIConfig$Provider.models"));
-                    break;
+                    return true;
                 case "prefixMatch":
                     cfg.setPrefixMatch(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.analyzer.genai.config.GenAIConfig$Provider.prefixMatch"));
-                    break;
+                    return true;
                 case "provider":
                     cfg.setProvider(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.analyzer.genai.config.GenAIConfig$Provider.provider"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToGlobal(
             final BanyanDBStorageConfig.Global cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "asyncProfilerTaskQueryMaxSize":
                     cfg.setAsyncProfilerTaskQueryMaxSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Global.asyncProfilerTaskQueryMaxSize"));
-                    break;
+                    return true;
                 case "cleanupUnusedTopNRules":
                     cfg.setCleanupUnusedTopNRules(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Global.cleanupUnusedTopNRules"));
-                    break;
+                    return true;
                 case "concurrentWriteThreads":
                     cfg.setConcurrentWriteThreads(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Global.concurrentWriteThreads"));
-                    break;
+                    return true;
                 case "flushInterval":
                     cfg.setFlushInterval(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Global.flushInterval"));
-                    break;
+                    return true;
                 case "flushTimeout":
                     cfg.setFlushTimeout(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Global.flushTimeout"));
-                    break;
+                    return true;
                 case "maxBulkSize":
                     cfg.setMaxBulkSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Global.maxBulkSize"));
-                    break;
+                    return true;
                 case "metadataQueryMaxSize":
                     cfg.setMetadataQueryMaxSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Global.metadataQueryMaxSize"));
-                    break;
+                    return true;
                 case "namespace":
                     cfg.setNamespace(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Global.namespace"));
-                    break;
+                    return true;
                 case "password":
                     cfg.setPassword(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Global.password"));
-                    break;
+                    return true;
                 case "pprofTaskQueryMaxSize":
                     cfg.setPprofTaskQueryMaxSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Global.pprofTaskQueryMaxSize"));
-                    break;
+                    return true;
                 case "profileDataQueryBatchSize":
                     cfg.setProfileDataQueryBatchSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Global.profileDataQueryBatchSize"));
-                    break;
+                    return true;
                 case "profileTaskQueryMaxSize":
                     cfg.setProfileTaskQueryMaxSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Global.profileTaskQueryMaxSize"));
-                    break;
+                    return true;
                 case "resultWindowMaxSize":
                     cfg.setResultWindowMaxSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Global.resultWindowMaxSize"));
-                    break;
+                    return true;
                 case "secretsManagementFile":
                     cfg.setSecretsManagementFile(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Global.secretsManagementFile"));
-                    break;
+                    return true;
                 case "segmentQueryMaxSize":
                     cfg.setSegmentQueryMaxSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Global.segmentQueryMaxSize"));
-                    break;
+                    return true;
                 case "sslTrustCAPath":
                     cfg.setSslTrustCAPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Global.sslTrustCAPath"));
-                    break;
+                    return true;
                 case "targets":
                     cfg.setTargets(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Global.targets"));
-                    break;
+                    return true;
                 case "user":
                     cfg.setUser(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Global.user"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToGroupResource(
             final BanyanDBStorageConfig.GroupResource cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "additionalLifecycleStages":
                     cfg.setAdditionalLifecycleStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.additionalLifecycleStages"));
-                    break;
+                    return true;
                 case "defaultQueryStages":
                     cfg.setDefaultQueryStages(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.defaultQueryStages"));
-                    break;
+                    return true;
                 case "enableColdStage":
                     cfg.setEnableColdStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableColdStage"));
-                    break;
+                    return true;
                 case "enableWarmStage":
                     cfg.setEnableWarmStage(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.enableWarmStage"));
-                    break;
+                    return true;
                 case "replicas":
                     cfg.setReplicas(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.replicas"));
-                    break;
+                    return true;
                 case "segmentInterval":
                     cfg.setSegmentInterval(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.segmentInterval"));
-                    break;
+                    return true;
                 case "shardNum":
                     cfg.setShardNum(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.shardNum"));
-                    break;
+                    return true;
                 case "tracePipeline":
                     cfg.setTracePipeline(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.TracePipeline.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.tracePipeline"));
-                    break;
+                    return true;
                 case "ttl":
                     cfg.setTtl(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.ttl"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToSamplerPluginConfig(
             final BanyanDBStorageConfig.SamplerPluginConfig cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "abiVersion":
                     cfg.setAbiVersion(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$SamplerPluginConfig.abiVersion"));
-                    break;
+                    return true;
                 case "config":
                     cfg.setConfig(ConfigFieldValues.referenceValue(value, Map.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$SamplerPluginConfig.config"));
-                    break;
+                    return true;
                 case "name":
                     cfg.setName(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$SamplerPluginConfig.name"));
-                    break;
+                    return true;
                 case "path":
                     cfg.setPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$SamplerPluginConfig.path"));
-                    break;
+                    return true;
                 case "symbol":
                     cfg.setSymbol(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$SamplerPluginConfig.symbol"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToStage(
             final BanyanDBStorageConfig.Stage cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "close":
                     cfg.setClose(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Stage.close"));
-                    break;
+                    return true;
                 case "name":
                     cfg.setName(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.StageName.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Stage.name"));
-                    break;
+                    return true;
                 case "nodeSelector":
                     cfg.setNodeSelector(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Stage.nodeSelector"));
-                    break;
+                    return true;
                 case "replicas":
                     cfg.setReplicas(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Stage.replicas"));
-                    break;
+                    return true;
                 case "segmentInterval":
                     cfg.setSegmentInterval(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Stage.segmentInterval"));
-                    break;
+                    return true;
                 case "shardNum":
                     cfg.setShardNum(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Stage.shardNum"));
-                    break;
+                    return true;
                 case "ttl":
                     cfg.setTtl(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Stage.ttl"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToTopN(
             final BanyanDBStorageConfig.TopN cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "countersNumber":
                     cfg.setCountersNumber(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$TopN.countersNumber"));
-                    break;
+                    return true;
                 case "excludes":
                     cfg.setExcludes(ConfigFieldValues.referenceValue(value, Set.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$TopN.excludes"));
-                    break;
+                    return true;
                 case "groupByTagNames":
                     cfg.setGroupByTagNames(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$TopN.groupByTagNames"));
-                    break;
+                    return true;
                 case "lruSizeHourDay":
                     cfg.setLruSizeHourDay(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$TopN.lruSizeHourDay"));
-                    break;
+                    return true;
                 case "lruSizeMinute":
                     cfg.setLruSizeMinute(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$TopN.lruSizeMinute"));
-                    break;
+                    return true;
                 case "name":
                     cfg.setName(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$TopN.name"));
-                    break;
+                    return true;
                 case "sort":
                     cfg.setSort(ConfigFieldValues.referenceValue(value, BanyanDBStorageConfig.TopN.Sort.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$TopN.sort"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
     @SuppressWarnings("unchecked")
     private static void copyToTracePipeline(
             final BanyanDBStorageConfig.TracePipeline cfg, final Properties src,
             final String moduleName, final String providerName) throws IllegalAccessException {
-        final Enumeration<?> propertyNames = src.propertyNames();
-        while (propertyNames.hasMoreElements()) {
-            final String key = (String) propertyNames.nextElement();
-            final Object value = src.get(key);
+        copySettings(src, moduleName, providerName, (key, value) -> {
             switch (key) {
                 case "enabled":
                     cfg.setEnabled(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$TracePipeline.enabled"));
-                    break;
+                    return true;
                 case "enabledEvents":
                     cfg.setEnabledEvents(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$TracePipeline.enabledEvents"));
-                    break;
+                    return true;
                 case "finalizeGraceSeconds":
                     cfg.setFinalizeGraceSeconds(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$TracePipeline.finalizeGraceSeconds"));
-                    break;
+                    return true;
                 case "mergeGraceSeconds":
                     cfg.setMergeGraceSeconds(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$TracePipeline.mergeGraceSeconds"));
-                    break;
+                    return true;
                 case "plugins":
                     cfg.setPlugins(ConfigFieldValues.referenceValue(value, List.class, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$TracePipeline.plugins"));
-                    break;
+                    return true;
                 default:
-                    log.warn("{} setting is not supported in {} provider of {} module",
-                        key, providerName, moduleName);
-                    break;
+                    return false;
             }
-        }
+        });
     }
 
 }
