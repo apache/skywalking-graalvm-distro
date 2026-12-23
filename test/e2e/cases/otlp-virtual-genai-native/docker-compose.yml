@@ -77,6 +77,8 @@ services:
       - "9091:9091"
     environment:
       OPENAI_BASE_URL: http://mock-llm-server:9090/llm/otlp/v1
+      # gen-ai-config.yml has no price for the second model.
+      OPENAI_MODELS: gpt-4.1-mini,e2e-unpriced-model
       OPENAI_API_KEY: xxxxxxxxxxxxxxxxxxxxxxxx
       # The otlp-ai-evaluation rule samples natively stored spans of OTLP_GENERAL services, like every OTLP rule.
       OTEL_RESOURCE_ATTRIBUTES: service.layer=OTLP_GENERAL
