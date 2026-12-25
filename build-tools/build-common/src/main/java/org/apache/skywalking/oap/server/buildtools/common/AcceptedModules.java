@@ -96,6 +96,7 @@ public final class AcceptedModules {
         new ModuleProviderPair("promql", "default"),
         new ModuleProviderPair("logql", "default"),
         new ModuleProviderPair("traceQL", "default"),
+        new ModuleProviderPair("query-stream", "default"),
         // Alarm
         new ModuleProviderPair("alarm", "default"),
         // Exporter

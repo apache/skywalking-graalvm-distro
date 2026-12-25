@@ -19,6 +19,7 @@ package org.apache.skywalking.oap.server.graalvm;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 import org.apache.skywalking.oap.server.core.CoreModule;
 import org.apache.skywalking.oap.server.core.RunningMode;
 import org.apache.skywalking.oap.server.core.status.ServerStatusService;
@@ -56,6 +57,9 @@ public class GraalVMOAPServerStartUp {
     }
 
     public static void start() {
+        // As upstream: nothing in the OAP may depend on the host's language (Turkish has a dotless i)
+        Locale.setDefault(Locale.ENGLISH);
+
         final Logger log = LoggerFactory.getLogger(GraalVMOAPServerStartUp.class);
         ModuleManager manager = new ModuleManager("SkyWalking GraalVM OAP");
         final TerminalFriendlyTable bootingParameters = manager.getBootingParameters();

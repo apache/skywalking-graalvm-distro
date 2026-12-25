@@ -33,6 +33,7 @@ import org.apache.skywalking.oap.query.graphql.GraphQLQueryConfig;
 import org.apache.skywalking.oap.query.logql.LogQLConfig;
 import org.apache.skywalking.oap.query.promql.PromQLConfig;
 import org.apache.skywalking.oap.query.server.QueryServerConfig;
+import org.apache.skywalking.oap.query.stream.QueryStreamConfig;
 import org.apache.skywalking.oap.query.traceql.TraceQLConfig;
 import org.apache.skywalking.oap.query.zipkin.ZipkinQueryConfig;
 import org.apache.skywalking.oap.server.admin.dsl.debugging.module.DSLDebuggingModuleConfig;
@@ -168,6 +169,8 @@ public class YamlConfigLoaderUtils {
             copyToPromQLConfig((PromQLConfig) dest, src, moduleName, providerName);
         } else if (dest instanceof QueryServerConfig) {
             copyToQueryServerConfig((QueryServerConfig) dest, src, moduleName, providerName);
+        } else if (dest instanceof QueryStreamConfig) {
+            copyToQueryStreamConfig((QueryStreamConfig) dest, src, moduleName, providerName);
         } else if (dest instanceof TraceQLConfig) {
             copyToTraceQLConfig((TraceQLConfig) dest, src, moduleName, providerName);
         } else if (dest instanceof ZipkinQueryConfig) {
@@ -483,6 +486,36 @@ public class YamlConfigLoaderUtils {
                     return true;
                 case "restSSLKeyPath":
                     cfg.setRestSSLKeyPath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.query.server.QueryServerConfig.restSSLKeyPath"));
+                    return true;
+                default:
+                    return false;
+            }
+        });
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void copyToQueryStreamConfig(
+            final QueryStreamConfig cfg, final Properties src,
+            final String moduleName, final String providerName) throws IllegalAccessException {
+        copySettings(src, moduleName, providerName, (key, value) -> {
+            switch (key) {
+                case "enableOnDemandPodLog":
+                    cfg.setEnableOnDemandPodLog(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.query.stream.QueryStreamConfig.enableOnDemandPodLog"));
+                    return true;
+                case "maxConcurrentStreams":
+                    cfg.setMaxConcurrentStreams(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.query.stream.QueryStreamConfig.maxConcurrentStreams"));
+                    return true;
+                case "maxFollowStreams":
+                    cfg.setMaxFollowStreams(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.query.stream.QueryStreamConfig.maxFollowStreams"));
+                    return true;
+                case "maxFollowTime":
+                    cfg.setMaxFollowTime(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.query.stream.QueryStreamConfig.maxFollowTime"));
+                    return true;
+                case "progressInterval":
+                    cfg.setProgressInterval(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.query.stream.QueryStreamConfig.progressInterval"));
+                    return true;
+                case "timeout":
+                    cfg.setTimeout(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.query.stream.QueryStreamConfig.timeout"));
                     return true;
                 default:
                     return false;

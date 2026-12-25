@@ -15,7 +15,7 @@
 
 services:
   banyandb:
-    image: "ghcr.io/apache/skywalking-banyandb:${SW_BANYANDB_COMMIT:-b67d7b17b74d603c82a02fa86c6af09492a718a2}"
+    image: "ghcr.io/apache/skywalking-banyandb:${SW_BANYANDB_COMMIT:-754b34e0d3835011bf8b2efbbd64d1ae4a0d027f}"
     ports:
       - "17912:17912"
       - "17913:17913"

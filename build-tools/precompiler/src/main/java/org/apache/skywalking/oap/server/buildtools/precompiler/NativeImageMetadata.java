@@ -144,7 +144,19 @@ final class NativeImageMetadata {
             "org.apache.skywalking.oap.server.receiver.aws.firehose.FirehoseRes",
             // UI template REST (/ui-management/templates): Jackson writes the answers the routes build
             "org.apache.skywalking.oap.server.core.query.type.DashboardConfiguration",
-            "org.apache.skywalking.oap.server.core.query.type.TemplateChangeStatus"
+            "org.apache.skywalking.oap.server.core.query.type.TemplateChangeStatus",
+            // Streaming query API (/query/stream/*): its routes take and return raw bodies, so the body scan finds
+            // nothing; StreamJson binds by field, with Jackson, the events, the trace rows, the OTLP trace condition and
+            // the mix-in it hides three Span fields with (the GraphQL types and OTLPStreamedTrace, an entity, are
+            // scanned)
+            "org.apache.skywalking.oap.query.stream.handler.StreamEvents$Header",
+            "org.apache.skywalking.oap.query.stream.handler.StreamEvents$Progress",
+            "org.apache.skywalking.oap.query.stream.handler.StreamEvents$Trailer",
+            "org.apache.skywalking.oap.query.stream.handler.StreamEvents$Problem",
+            "org.apache.skywalking.oap.query.stream.handler.StreamJson$GraphQLSpan",
+            "org.apache.skywalking.oap.query.stream.handler.OTLPTraceStreamCondition",
+            "org.apache.skywalking.oap.server.core.query.stream.QueryStreamCompletion",
+            "org.apache.skywalking.oap.server.core.query.type.trace.v2.StreamedTrace"
         };
         for (String className : configPojos) {
             entries.add(fullAccessEntry(className));
