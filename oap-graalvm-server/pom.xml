@@ -337,6 +337,10 @@
             <groupId>org.apache.skywalking</groupId>
             <artifactId>traceql-plugin</artifactId>
         </dependency>
+        <dependency>
+            <groupId>org.apache.skywalking</groupId>
+            <artifactId>query-stream-plugin</artifactId>
+        </dependency>
         <!-- Alarm -->
         <dependency>
             <groupId>org.apache.skywalking</groupId>

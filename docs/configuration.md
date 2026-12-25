@@ -559,6 +559,24 @@ firewalled and given TLS apart from the ports agents report to.
 
 ---
 
+### query-stream
+
+**Selector**: `SW_QUERY_STREAM` (default: `default`)
+
+The streaming query API (`/query/stream/traces`, `/query/stream/otlp-traces`, `/query/stream/pod-logs`): rows as a
+stream of JSON lines over HTTP, on the server `query-server` names.
+
+| Setting | Environment Variable | Default |
+|---------|---------------------|---------|
+| maxConcurrentStreams | `SW_QUERY_STREAM_MAX_CONCURRENT_STREAMS` | `50` |
+| timeout | `SW_QUERY_STREAM_TIMEOUT` | `60` (seconds) |
+| progressInterval | `SW_QUERY_STREAM_PROGRESS_INTERVAL` | `10` (seconds) |
+| maxFollowStreams | `SW_QUERY_STREAM_MAX_FOLLOW_STREAMS` | `50` |
+| maxFollowTime | `SW_QUERY_STREAM_MAX_FOLLOW_TIME` | `1800` (seconds) |
+| enableOnDemandPodLog | `SW_ENABLE_ON_DEMAND_POD_LOG` | `false` (the switch of the GraphQL on-demand Pod logs) |
+
+---
+
 ### query
 
 **Selector**: `SW_QUERY` (default: `graphql`)

@@ -330,6 +330,16 @@ query-server:
     restSSLKeyPath: ${SW_QUERY_SERVER_REST_SSL_KEY_PATH:""}
     restSSLCertChainPath: ${SW_QUERY_SERVER_REST_SSL_CERT_CHAIN_PATH:""}
 
+query-stream:
+  selector: ${SW_QUERY_STREAM:default}
+  default:
+    maxConcurrentStreams: ${SW_QUERY_STREAM_MAX_CONCURRENT_STREAMS:50}
+    timeout: ${SW_QUERY_STREAM_TIMEOUT:60}
+    progressInterval: ${SW_QUERY_STREAM_PROGRESS_INTERVAL:10}
+    maxFollowStreams: ${SW_QUERY_STREAM_MAX_FOLLOW_STREAMS:50}
+    maxFollowTime: ${SW_QUERY_STREAM_MAX_FOLLOW_TIME:1800}
+    enableOnDemandPodLog: ${SW_ENABLE_ON_DEMAND_POD_LOG:false}
+
 query:
   selector: ${SW_QUERY:graphql}
   graphql:
