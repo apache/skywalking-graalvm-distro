@@ -75,6 +75,7 @@ import org.apache.skywalking.oap.server.receiver.telegraf.provider.TelegrafModul
 import org.apache.skywalking.oap.server.receiver.zabbix.provider.ZabbixModuleConfig;
 import org.apache.skywalking.oap.server.receiver.zipkin.ZipkinReceiverConfig;
 import org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig;
+import org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig;
 import org.apache.skywalking.oap.server.telemetry.prometheus.PrometheusConfig;
 import org.apache.skywalking.oap.trace.analyzer.v2.provider.TraceAnalyzerModuleConfig;
 
@@ -276,6 +277,8 @@ public class YamlConfigLoaderUtils {
             copyToTrace((BanyanDBStorageConfig.Trace) dest, src, moduleName, providerName);
         } else if (dest instanceof BanyanDBStorageConfig.ZipkinTrace) {
             copyToZipkinTrace((BanyanDBStorageConfig.ZipkinTrace) dest, src, moduleName, providerName);
+        } else if (dest instanceof StorageModuleElasticsearchConfig) {
+            copyToStorageModuleElasticsearchConfig((StorageModuleElasticsearchConfig) dest, src, moduleName, providerName);
         } else if (dest instanceof PrometheusConfig) {
             copyToPrometheusConfig((PrometheusConfig) dest, src, moduleName, providerName);
         } else if (dest instanceof TraceAnalyzerModuleConfig) {
@@ -2415,6 +2418,138 @@ public class YamlConfigLoaderUtils {
                     return true;
                 case "ttl":
                     cfg.setTtl(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$GroupResource.ttl"));
+                    return true;
+                default:
+                    return false;
+            }
+        });
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void copyToStorageModuleElasticsearchConfig(
+            final StorageModuleElasticsearchConfig cfg, final Properties src,
+            final String moduleName, final String providerName) throws IllegalAccessException {
+        copySettings(src, moduleName, providerName, (key, value) -> {
+            switch (key) {
+                case "advanced":
+                    cfg.setAdvanced(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.advanced"));
+                    return true;
+                case "asyncProfilerTaskQueryMaxSize":
+                    cfg.setAsyncProfilerTaskQueryMaxSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.asyncProfilerTaskQueryMaxSize"));
+                    return true;
+                case "batchOfBytes":
+                    cfg.setBatchOfBytes(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.batchOfBytes"));
+                    return true;
+                case "bulkActions":
+                    cfg.setBulkActions(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.bulkActions"));
+                    return true;
+                case "clusterNodes":
+                    cfg.setClusterNodes(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.clusterNodes"));
+                    return true;
+                case "concurrentRequests":
+                    cfg.setConcurrentRequests(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.concurrentRequests"));
+                    return true;
+                case "connectTimeout":
+                    cfg.setConnectTimeout(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.connectTimeout"));
+                    return true;
+                case "dayStep":
+                    cfg.setDayStep(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.dayStep"));
+                    return true;
+                case "enableCustomRouting":
+                    cfg.setEnableCustomRouting(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.enableCustomRouting"));
+                    return true;
+                case "flushInterval":
+                    cfg.setFlushInterval(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.flushInterval"));
+                    return true;
+                case "indexRefreshInterval":
+                    cfg.setIndexRefreshInterval(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.indexRefreshInterval"));
+                    return true;
+                case "indexReplicasNumber":
+                    cfg.setIndexReplicasNumber(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.indexReplicasNumber"));
+                    return true;
+                case "indexShardsNumber":
+                    cfg.setIndexShardsNumber(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.indexShardsNumber"));
+                    return true;
+                case "indexTemplateOrder":
+                    cfg.setIndexTemplateOrder(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.indexTemplateOrder"));
+                    return true;
+                case "keyStorePass":
+                    cfg.setKeyStorePass(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.keyStorePass"));
+                    return true;
+                case "keyStorePath":
+                    cfg.setKeyStorePath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.keyStorePath"));
+                    return true;
+                case "logicSharding":
+                    cfg.setLogicSharding(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.logicSharding"));
+                    return true;
+                case "metadataQueryMaxSize":
+                    cfg.setMetadataQueryMaxSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.metadataQueryMaxSize"));
+                    return true;
+                case "namespace":
+                    cfg.setNamespace(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.namespace"));
+                    return true;
+                case "numHttpClientThread":
+                    cfg.setNumHttpClientThread(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.numHttpClientThread"));
+                    return true;
+                case "oapAnalyzer":
+                    cfg.setOapAnalyzer(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.oapAnalyzer"));
+                    return true;
+                case "oapLogAnalyzer":
+                    cfg.setOapLogAnalyzer(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.oapLogAnalyzer"));
+                    return true;
+                case "password":
+                    cfg.setPassword(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.password"));
+                    return true;
+                case "pprofTaskQueryMaxSize":
+                    cfg.setPprofTaskQueryMaxSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.pprofTaskQueryMaxSize"));
+                    return true;
+                case "profileDataQueryBatchSize":
+                    cfg.setProfileDataQueryBatchSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.profileDataQueryBatchSize"));
+                    return true;
+                case "profileTaskQueryMaxSize":
+                    cfg.setProfileTaskQueryMaxSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.profileTaskQueryMaxSize"));
+                    return true;
+                case "protocol":
+                    cfg.setProtocol(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.protocol"));
+                    return true;
+                case "responseTimeout":
+                    cfg.setResponseTimeout(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.responseTimeout"));
+                    return true;
+                case "resultWindowMaxSize":
+                    cfg.setResultWindowMaxSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.resultWindowMaxSize"));
+                    return true;
+                case "scrollingBatchSize":
+                    cfg.setScrollingBatchSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.scrollingBatchSize"));
+                    return true;
+                case "secretsManagementFile":
+                    cfg.setSecretsManagementFile(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.secretsManagementFile"));
+                    return true;
+                case "segmentQueryMaxSize":
+                    cfg.setSegmentQueryMaxSize(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.segmentQueryMaxSize"));
+                    return true;
+                case "socketTimeout":
+                    cfg.setSocketTimeout(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.socketTimeout"));
+                    return true;
+                case "specificIndexSettings":
+                    cfg.setSpecificIndexSettings(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.specificIndexSettings"));
+                    return true;
+                case "superDatasetDayStep":
+                    cfg.setSuperDatasetDayStep(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.superDatasetDayStep"));
+                    return true;
+                case "superDatasetIndexReplicasNumber":
+                    cfg.setSuperDatasetIndexReplicasNumber(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.superDatasetIndexReplicasNumber"));
+                    return true;
+                case "superDatasetIndexShardsFactor":
+                    cfg.setSuperDatasetIndexShardsFactor(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.superDatasetIndexShardsFactor"));
+                    return true;
+                case "trustStorePass":
+                    cfg.setTrustStorePass(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.trustStorePass"));
+                    return true;
+                case "trustStorePath":
+                    cfg.setTrustStorePath(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.trustStorePath"));
+                    return true;
+                case "user":
+                    cfg.setUser(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.user"));
                     return true;
                 default:
                     return false;

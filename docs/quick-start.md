@@ -60,6 +60,19 @@ docker run -d \
   ghcr.io/apache/skywalking-graalvm-distro:latest
 ```
 
+If you already have Elasticsearch or OpenSearch running:
+
+```bash
+docker run -d \
+  -p 12800:12800 \
+  -p 11800:11800 \
+  -e SW_STORAGE=elasticsearch \
+  -e SW_STORAGE_ES_CLUSTER_NODES=<elasticsearch-host>:9200 \
+  -e SW_CLUSTER=standalone \
+  -e SW_CONFIGURATION=none \
+  ghcr.io/apache/skywalking-graalvm-distro:latest
+```
+
 ## Option 3: Build from Source
 
 See [Compiling from Source](compiling.md) for full build instructions.

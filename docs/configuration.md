@@ -28,7 +28,7 @@ JVM distribution reads them from its class path, as upstream (`bin/oapService.sh
 | Module | Removed Providers | Reason |
 |--------|-------------------|--------|
 | **cluster** | zookeeper, consul, etcd, nacos | Only `standalone` and `kubernetes` are included |
-| **storage** | elasticsearch, h2, mysql, postgresql, opensearch | Only `banyandb` is included |
+| **storage** | h2, mysql, postgresql | Only `banyandb` and `elasticsearch` (which also serves OpenSearch) are included |
 | **configuration** | apollo, consul, etcd, nacos, zookeeper, grpc | Only `k8s-configmap` (and `none`) are included |
 
 All other modules (receivers, analyzers, query, alarm, exporter, etc.) retain their default providers
@@ -173,10 +173,59 @@ Available providers: `standalone`, `kubernetes`
 
 **Selector**: `SW_STORAGE` (default: `banyandb`)
 
-Only the `banyandb` provider is available. BanyanDB storage configuration is loaded from
-`bydb.yml` and `bydb-topn.yml` at runtime. See the
+**banyandb provider**: its configuration is loaded from `bydb.yml` and `bydb-topn.yml` at runtime. See the
 [upstream BanyanDB storage documentation](https://skywalking.apache.org/docs/main/next/en/setup/backend/storages/banyandb/)
 for details on those files.
+
+**elasticsearch provider**, for Elasticsearch and OpenSearch, with upstream's settings. See the
+[upstream Elasticsearch storage documentation](https://skywalking.apache.org/docs/main/next/en/setup/backend/storages/elasticsearch/)
+for what each one does:
+
+| Setting | Environment Variable | Default |
+|---------|---------------------|---------|
+| namespace | `SW_NAMESPACE` | *(empty)* |
+| clusterNodes | `SW_STORAGE_ES_CLUSTER_NODES` | `localhost:9200` |
+| protocol | `SW_STORAGE_ES_HTTP_PROTOCOL` | `http` |
+| connectTimeout | `SW_STORAGE_ES_CONNECT_TIMEOUT` | `3000` |
+| socketTimeout | `SW_STORAGE_ES_SOCKET_TIMEOUT` | `30000` |
+| responseTimeout | `SW_STORAGE_ES_RESPONSE_TIMEOUT` | `15000` |
+| numHttpClientThread | `SW_STORAGE_ES_NUM_HTTP_CLIENT_THREAD` | `0` |
+| user | `SW_ES_USER` | *(empty)* |
+| password | `SW_ES_PASSWORD` | *(empty)* |
+| trustStorePath | `SW_STORAGE_ES_SSL_JKS_PATH` | *(empty)* |
+| trustStorePass | `SW_STORAGE_ES_SSL_JKS_PASS` | *(empty)* |
+| keyStorePath | `SW_STORAGE_ES_SSL_KEY_STORE_PATH` | *(empty)* |
+| keyStorePass | `SW_STORAGE_ES_SSL_KEY_STORE_PASS` | *(empty)* |
+| secretsManagementFile | `SW_ES_SECRETS_MANAGEMENT_FILE` | *(empty)* |
+| dayStep | `SW_STORAGE_DAY_STEP` | `1` |
+| indexShardsNumber | `SW_STORAGE_ES_INDEX_SHARDS_NUMBER` | `1` |
+| indexReplicasNumber | `SW_STORAGE_ES_INDEX_REPLICAS_NUMBER` | `1` |
+| specificIndexSettings | `SW_STORAGE_ES_SPECIFIC_INDEX_SETTINGS` | *(empty)* |
+| superDatasetDayStep | `SW_STORAGE_ES_SUPER_DATASET_DAY_STEP` | `-1` |
+| superDatasetIndexShardsFactor | `SW_STORAGE_ES_SUPER_DATASET_INDEX_SHARDS_FACTOR` | `5` |
+| superDatasetIndexReplicasNumber | `SW_STORAGE_ES_SUPER_DATASET_INDEX_REPLICAS_NUMBER` | `0` |
+| indexTemplateOrder | `SW_STORAGE_ES_INDEX_TEMPLATE_ORDER` | `0` |
+| bulkActions | `SW_STORAGE_ES_BULK_ACTIONS` | `5000` |
+| batchOfBytes | `SW_STORAGE_ES_BATCH_OF_BYTES` | `10485760` |
+| flushInterval | `SW_STORAGE_ES_FLUSH_INTERVAL` | `5` |
+| concurrentRequests | `SW_STORAGE_ES_CONCURRENT_REQUESTS` | `2` |
+| resultWindowMaxSize | `SW_STORAGE_ES_QUERY_MAX_WINDOW_SIZE` | `10000` |
+| metadataQueryMaxSize | `SW_STORAGE_ES_QUERY_MAX_SIZE` | `10000` |
+| scrollingBatchSize | `SW_STORAGE_ES_SCROLLING_BATCH_SIZE` | `5000` |
+| segmentQueryMaxSize | `SW_STORAGE_ES_QUERY_SEGMENT_SIZE` | `200` |
+| profileTaskQueryMaxSize | `SW_STORAGE_ES_QUERY_PROFILE_TASK_SIZE` | `200` |
+| asyncProfilerTaskQueryMaxSize | `SW_STORAGE_ES_QUERY_ASYNC_PROFILER_TASK_SIZE` | `200` |
+| pprofTaskQueryMaxSize | `SW_STORAGE_ES_QUERY_PPROF_TASK_SIZE` | `200` |
+| profileDataQueryBatchSize | `SW_STORAGE_ES_QUERY_PROFILE_DATA_BATCH_SIZE` | `100` |
+| oapAnalyzer | `SW_STORAGE_ES_OAP_ANALYZER` | `{"analyzer":{"oap_analyzer":{"type":"stop"}}}` |
+| oapLogAnalyzer | `SW_STORAGE_ES_OAP_LOG_ANALYZER` | `{"analyzer":{"oap_log_analyzer":{"type":"standard"}}}` |
+| advanced | `SW_STORAGE_ES_ADVANCED` | *(empty)* |
+| logicSharding | `SW_STORAGE_ES_LOGIC_SHARDING` | `false` |
+| enableCustomRouting | `SW_STORAGE_ES_ENABLE_CUSTOM_ROUTING` | `false` |
+
+As upstream, the queries of whole traces need BanyanDB and are not available on this storage: GraphQL's `queryTraces`
+(`queryBasicTraces` and `queryTrace` work, and `hasQueryTracesV2Support` tells which one to use), the search of TraceQL's
+SkyWalking datasource, and the streaming queries (`/query/stream/traces` and `/query/stream/otlp-traces` answer 501).
 
 ---
 

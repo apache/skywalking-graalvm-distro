@@ -49,6 +49,7 @@ public final class AcceptedModules {
         new ModuleProviderPair("cluster", "kubernetes"),
         // Storage
         new ModuleProviderPair("storage", "banyandb"),
+        new ModuleProviderPair("storage", "elasticsearch"),
         // Configuration
         new ModuleProviderPair("configuration", "none"),
         new ModuleProviderPair("configuration", "k8s-configmap"),

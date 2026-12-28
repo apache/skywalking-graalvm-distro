@@ -15,7 +15,7 @@ All your existing SkyWalking agents, UI, and tooling work unchanged. The observa
 are identical — the differences are in how the server is built and deployed:
 
 - **Native binary** instead of JVM — instant startup, ~512MB memory
-- **BanyanDB only** — the sole supported storage backend
+- **BanyanDB or Elasticsearch / OpenSearch** — the two included storage providers, BanyanDB by default
 - **Built-in module set** — the modules and providers are chosen at build time; `application.yml` turns each on or off (a `-` selector, e.g. `SW_RECEIVER_PPROF=-`) and picks its provider, as upstream
 - **Pre-compiled DSL** — OAL, MAL, LAL, and Hierarchy rules compiled at build time
 

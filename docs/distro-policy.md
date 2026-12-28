@@ -16,7 +16,7 @@ The image ships these modules and providers, and only these: they are the module
 | Category | Module | Provider |
 |----------|--------|----------|
 | **Core** | CoreModule | default |
-| **Storage** | StorageModule | BanyanDB |
+| **Storage** | StorageModule | BanyanDB, Elasticsearch (also serves OpenSearch) |
 | **Cluster** | ClusterModule | Standalone, Kubernetes |
 | **Configuration** | ConfigurationModule | Kubernetes ConfigMap, none |
 | **Receivers** | SharingServerModule, TraceModule, JVMModule, MeterReceiverModule, LogModule, RegisterModule, ProfileModule, BrowserModule, EventModule, OtelMetricReceiverModule, MeshReceiverModule, EnvoyMetricReceiverModule, ZipkinReceiverModule, ZabbixReceiverModule, TelegrafReceiverModule, AWSFirehoseReceiverModule, CiliumFetcherModule, EBPFReceiverModule, AsyncProfilerModule, PprofModule, CLRModule, ConfigurationDiscoveryModule, KafkaFetcherModule | default providers |

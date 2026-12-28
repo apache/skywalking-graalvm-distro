@@ -82,6 +82,12 @@
                 <artifactId>storage-banyandb-plugin</artifactId>
                 <version>${skywalking.version}</version>
             </dependency>
+            <!-- Storage: Elasticsearch / OpenSearch -->
+            <dependency>
+                <groupId>org.apache.skywalking</groupId>
+                <artifactId>storage-elasticsearch-plugin</artifactId>
+                <version>${skywalking.version}</version>
+            </dependency>
 
             <!-- Cluster: Standalone -->
             <dependency>

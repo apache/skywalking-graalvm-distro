@@ -76,6 +76,19 @@ docker run -d \
   ghcr.io/apache/skywalking-graalvm-distro:latest
 ```
 
+With Elasticsearch or OpenSearch as the storage:
+
+```bash
+docker run -d \
+  -p 12800:12800 \
+  -p 11800:11800 \
+  -e SW_STORAGE=elasticsearch \
+  -e SW_STORAGE_ES_CLUSTER_NODES=<elasticsearch-host>:9200 \
+  -e SW_CLUSTER=standalone \
+  -e SW_CONFIGURATION=none \
+  ghcr.io/apache/skywalking-graalvm-distro:latest
+```
+
 ## Environment Variables
 
 All settings from [Configuration](configuration.md) are configurable via environment variables.
@@ -83,7 +96,9 @@ Common ones for Docker deployment:
 
 | Variable | Description | Default |
 |----------|-------------|---------|
+| `SW_STORAGE` | Storage provider (`banyandb`, or `elasticsearch` for Elasticsearch / OpenSearch) | `banyandb` |
 | `SW_STORAGE_BANYANDB_TARGETS` | BanyanDB server address | `127.0.0.1:17912` |
+| `SW_STORAGE_ES_CLUSTER_NODES` | Elasticsearch / OpenSearch addresses, separated by commas | `localhost:9200` |
 | `SW_CLUSTER` | Cluster mode (`standalone` or `kubernetes`) | `standalone` |
 | `SW_CONFIGURATION` | Dynamic config provider (`none` or `k8s-configmap`) | `k8s-configmap` |
 | `SW_CORE_REST_PORT` | REST API port | `12800` |
