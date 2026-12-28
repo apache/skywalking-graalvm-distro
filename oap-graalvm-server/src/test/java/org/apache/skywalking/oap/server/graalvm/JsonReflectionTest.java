@@ -18,6 +18,7 @@
 package org.apache.skywalking.oap.server.graalvm;
 
 import com.fasterxml.jackson.databind.AnnotationIntrospector;
+import com.fasterxml.jackson.databind.JavaType;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationConfig;
@@ -26,6 +27,7 @@ import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.databind.introspect.AnnotatedClassResolver;
 import com.google.common.reflect.ClassPath;
 import com.google.common.reflect.TypeToken;
+import com.linecorp.armeria.server.docs.ServiceSpecification;
 import java.io.InputStream;
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Constructor;
@@ -34,14 +36,23 @@ import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.net.URL;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Properties;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.StreamSupport;
 import one.jfr.JfrReader;
 import one.jfr.event.Event;
+import org.apache.skywalking.library.banyandb.v1.client.DataPoint;
+import org.apache.skywalking.library.banyandb.v1.client.Element;
+import org.apache.skywalking.library.banyandb.v1.client.TagAndValue;
+import org.apache.skywalking.library.banyandb.v1.client.TopNQueryResponse;
 import org.apache.skywalking.library.elasticsearch.ElasticSearch;
 import org.apache.skywalking.library.elasticsearch.requests.search.Query;
 import org.apache.skywalking.library.elasticsearch.requests.search.Scroll;
@@ -55,6 +66,7 @@ import org.apache.skywalking.library.elasticsearch.response.NodeInfo;
 import org.apache.skywalking.library.elasticsearch.response.bulk.BulkResponse;
 import org.apache.skywalking.library.elasticsearch.response.search.SearchResponse;
 import org.apache.skywalking.oap.server.admin.inspect.request.InspectValuesRequest;
+import org.apache.skywalking.oap.server.core.analysis.manual.process.ProcessTraffic;
 import org.apache.skywalking.oap.server.core.profiling.continuous.storage.ContinuousProfilingPolicyConfiguration;
 import org.apache.skywalking.oap.server.core.query.type.EBPFProfilingTaskContinuousProfiling;
 import org.apache.skywalking.oap.server.core.query.type.EBPFProfilingTaskExtension;
@@ -109,8 +121,8 @@ class JsonReflectionTest {
     }
 
     /**
-     * What the profiling services write into the storage and read back, what the commands to the rover carry of it, and
-     * the body of {@code POST /inspect/values}.
+     * What the profiling services write into the storage and read back, what the commands to the rover carry of it, the
+     * processes the query of the eBPF schedules logs, and the body of {@code POST /inspect/values}.
      */
     @Test
     void everyTypeTheServerStoresOrReadsAsJsonHasFullAccess() throws Exception {
@@ -120,7 +132,7 @@ class JsonReflectionTest {
             org.apache.skywalking.oap.server.library.pprof.type.FrameTree.class,
             EBPFProfilingTaskExtension.class, EBPFProfilingTaskContinuousProfiling.class,
             ContinuousProfilingPolicyConfiguration.class, ContinuousProfilingPolicy.class,
-            EBPFProfilingTaskExtensionConfig.class, InspectValuesRequest.class)) {
+            EBPFProfilingTaskExtensionConfig.class, ProcessTraffic.class, InspectValuesRequest.class)) {
             collect(root, bound);
         }
         assertFullAccess(bound);
@@ -153,6 +165,66 @@ class JsonReflectionTest {
         assertTrue(serializers.contains(StorageDataComplexObject.Serializer.class.getName()), serializers::toString);
         serializers.removeAll(fullAccessClasses());
         assertEquals(Set.of(), serializers);
+    }
+
+    /**
+     * What the admin port's debugging queries bind: the spans read back from a Zipkin answer, a constant of their enum
+     * by its field, and the rows of a BanyanDB answer written with {@code dumpDBRsp=true}. Gson writes a tag of a
+     * top-N row by its own class.
+     */
+    @Test
+    void everyTypeTheDebuggingQueriesBindHasFullAccess() throws Exception {
+        final Set<Class<?>> bound = new LinkedHashSet<>(
+            List.of(zipkin2.Span.class, zipkin2.Span.Kind.class, zipkin2.Endpoint.class, zipkin2.Annotation.class));
+        for (final Class<?> row : List.of(DataPoint.class, Element.class, TopNQueryResponse.TopNList.class)) {
+            collect(row, bound);
+        }
+        for (final Class<?> tag : TagAndValue.class.getDeclaredClasses()) {
+            // Binary and timestamp tags are no entity of a measure, so a top-N row has none
+            if (tag != TagAndValue.BinaryTagPair.class && tag != TagAndValue.TimestampTagPair.class) {
+                collect(tag, bound);
+            }
+        }
+        assertFullAccess(bound);
+    }
+
+    /**
+     * {@code GET /docs/specification.json}.
+     */
+    @Test
+    void everyTypeOfTheDocumentationServiceHasFullAccess() throws Exception {
+        final SerializationConfig config = new ObjectMapper().getSerializationConfig();
+        final Set<Class<?>> bound = new LinkedHashSet<>();
+        final Deque<JavaType> open = new ArrayDeque<>(List.of(config.constructType(ServiceSpecification.class)));
+        while (!open.isEmpty()) {
+            final JavaType type = open.pop();
+            for (int i = 0; i < type.containedTypeCount(); i++) {
+                open.push(type.containedType(i));
+            }
+            final Class<?> raw = type.getRawClass();
+            if (!raw.getPackage().equals(ServiceSpecification.class.getPackage()) || raw.isEnum()) {
+                continue;
+            }
+            final JsonSerialize serialize = raw.getAnnotation(JsonSerialize.class);
+            if (serialize != null) {
+                bound.add(serialize.using());
+            } else if (bound.add(raw)) {
+                config.introspect(type).findProperties().forEach(p -> open.push(p.getAccessor().getType()));
+            }
+        }
+        assertTrue(bound.size() > 5, bound::toString);
+        assertFullAccess(bound);
+    }
+
+    /**
+     * Gson creates the Kafka options, {@code kafkaConsumerConfig} and {@code kafkaProducerConfig}, by it.
+     */
+    @Test
+    void theConstructorOfPropertiesIsRegistered() throws Exception {
+        assertTrue(entries().stream().filter(e -> Properties.class.getName().equals(e.path("name").asText()))
+                            .flatMap(e -> StreamSupport.stream(e.path("methods").spliterator(), false))
+                            .anyMatch(m -> "<init>".equals(m.path("name").asText())
+                                && m.path("parameterTypes").isArray() && m.path("parameterTypes").isEmpty()));
     }
 
     @Test
@@ -198,6 +270,9 @@ class JsonReflectionTest {
             // Written by the constant's name, not by its fields
             return;
         }
+        if (type.getSuperclass() != null) {
+            collect(type.getSuperclass(), bound);
+        }
         for (final Field field : type.getDeclaredFields()) {
             if (!Modifier.isStatic(field.getModifiers())) {
                 collectNamed(field, bound);
@@ -240,19 +315,25 @@ class JsonReflectionTest {
 
     private static Set<String> fullAccessClasses() throws Exception {
         final Set<String> classes = new TreeSet<>();
+        for (final JsonNode entry : entries()) {
+            if (entry.path("allDeclaredFields").asBoolean() && entry.path("allDeclaredMethods").asBoolean()
+                && entry.path("allDeclaredConstructors").asBoolean()) {
+                classes.add(entry.get("name").asText());
+            }
+        }
+        return classes;
+    }
+
+    private static List<JsonNode> entries() throws Exception {
+        final List<JsonNode> entries = new ArrayList<>();
         for (final URL url : Collections.list(
             JsonReflectionTest.class.getClassLoader().getResources(REFLECT_CONFIG))) {
             try (InputStream in = url.openStream()) {
-                for (final JsonNode entry : new ObjectMapper().readTree(in)) {
-                    if (entry.path("allDeclaredFields").asBoolean() && entry.path("allDeclaredMethods").asBoolean()
-                        && entry.path("allDeclaredConstructors").asBoolean()) {
-                        classes.add(entry.get("name").asText());
-                    }
-                }
+                new ObjectMapper().readTree(in).forEach(entries::add);
             }
         }
-        assertFalse(classes.isEmpty(), "no " + REFLECT_CONFIG + " on the class path");
-        return classes;
+        assertFalse(entries.isEmpty(), "no " + REFLECT_CONFIG + " on the class path");
+        return entries;
     }
 
     private static Class<?> loadClass(final String name) {
