@@ -88,10 +88,10 @@ jobs:
             echo "is-release=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Set up GraalVM 25.5
+      - name: Set up GraalVM 25.6
         uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37  # v1.6.11
         with:
-          version: '25.5'
+          version: '25.6'
           java-version: '25'
           distribution: 'graalvm'
 
@@ -123,10 +123,10 @@ jobs:
           ref: ${{ github.event.inputs.commit || github.ref }}
           submodules: recursive
 
-      - name: Set up GraalVM 25.5
+      - name: Set up GraalVM 25.6
         uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37  # v1.6.11
         with:
-          version: '25.5'
+          version: '25.6'
           java-version: '25'
           distribution: 'graalvm'
 
@@ -167,10 +167,10 @@ jobs:
           ref: ${{ github.event.inputs.commit || github.ref }}
           submodules: recursive
 
-      - name: Set up GraalVM 25.5
+      - name: Set up GraalVM 25.6
         uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37  # v1.6.11
         with:
-          version: '25.5'
+          version: '25.6'
           java-version: '25'
           distribution: 'graalvm'
 
@@ -251,10 +251,10 @@ jobs:
           ref: ${{ github.event.inputs.commit || github.ref }}
           submodules: recursive
 
-      - name: Set up GraalVM 25.5
+      - name: Set up GraalVM 25.6
         uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37  # v1.6.11
         with:
-          version: '25.5'
+          version: '25.6'
           java-version: '25'
           distribution: 'graalvm'
 

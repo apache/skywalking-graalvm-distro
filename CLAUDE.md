@@ -22,7 +22,7 @@ Antigravity) read skills from, so a new skill needs no link of its own. Edit ski
 1. **Minimize upstream changes.** SkyWalking is a submodule. Changes to it require separate upstream PRs and syncing back.
 2. **Build-time class export.** All runtime code generation (OAL/MAL/LAL/TAL/Hierarchy via ANTLR4 + Javassist) runs at build time. Export `.class` files into native-image classpath.
 3. **Shipped module set, booted as upstream.** The build decides which modules/providers the image carries (only theirs are on the classpath: `server-starter-for-graalvm` excludes all of `server-starter`'s dependencies); at boot upstream's `ModuleManager` loads the ones `application.yml` names through the module SPI, which native image supports. See docs/distro-policy.md for the full module table.
-4. **JDK 25, GraalVM 25.5.** Already compiles and runs.
+4. **JDK 25, GraalVM 25.6.** Already compiles and runs.
 5. **Minimal comments.** Comment only what the code can't say for itself — a non-obvious invariant, the *why* behind a non-obvious choice, or cross-cutting context (e.g. "must match upstream X"). Don't restate the code or annotate the obvious. When a same-FQCN replacement diverges from upstream, one line on *why* is enough.
 
 ## Technical Notes
@@ -52,7 +52,7 @@ See [docs/internals/dsl-immigration.md](docs/internals/dsl-immigration.md) for d
 
 ## Build Commands
 
-The native image is built with GraalVM 25.5 (`GRAALVM_VERSION` in the Makefile, `version: '25.5'` on `setup-graalvm` in CI). The Makefile picks the newest sdkman `25.5*-graal` (Oracle before `-graalce`), else a GraalVM `JAVA_HOME`, else the newest sdkman GraalVM 25, and warns when the pick is not 25.5; `make GRAAL_HOME=<dir>` overrides it. `make native-image-macos` runs `$(GRAALVM_IMAGE)` (`native-image-community:25i5`).
+The native image is built with GraalVM 25.6 (`GRAALVM_VERSION` in the Makefile, `version: '25.6'` on `setup-graalvm` in CI). The Makefile picks the newest sdkman `25.6*-graal` (Oracle before `-graalce`), else a GraalVM `JAVA_HOME`, else the newest sdkman GraalVM 25, and warns when the pick is not 25.6; `make GRAAL_HOME=<dir>` overrides it. `make native-image-macos` runs `$(GRAALVM_IMAGE)` (`native-image-community:25i6`).
 
 ```bash
 # Full build (precompiler + tests + server)

@@ -17,9 +17,9 @@
 SW_VERSION := $(shell grep '<revision>' skywalking/pom.xml | head -1 | sed 's/.*<revision>\(.*\)<\/revision>.*/\1/')
 
 # The GraalVM release the native image is built with. CI pins the same `version` in setup-graalvm.
-GRAALVM_VERSION ?= 25.5
-# The Linux builder of native-image-macos; `25i5` is the GraalVM Community 25.5 innovation release.
-GRAALVM_IMAGE ?= ghcr.io/graalvm/native-image-community:25i5
+GRAALVM_VERSION ?= 25.6
+# The Linux builder of native-image-macos; `25i6` is the GraalVM Community 25.6 innovation release.
+GRAALVM_IMAGE ?= ghcr.io/graalvm/native-image-community:25i6
 
 # The newest sdkman GraalVM $(GRAALVM_VERSION), Oracle before Community, then a GraalVM JAVA_HOME, then the
 # newest sdkman GraalVM 25. `make GRAAL_HOME=<dir>` overrides the pick.
