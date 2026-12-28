@@ -107,7 +107,8 @@ public class YamlConfigLoaderUtils {
             target.replace(propertyName, valueString);
             log.info("Provider={} config={} has been set as an empty string", providerName, propertyName);
         } else {
-            final Object replaceValue = convertValueString(valueString, yaml);
+            final Object replaceValue = convertValueString(
+                valueString, yaml, "Provider=" + providerName + " config=" + propertyName);
             if (replaceValue != null) {
                 target.replace(propertyName, replaceValue);
             }
@@ -115,6 +116,10 @@ public class YamlConfigLoaderUtils {
     }
 
     public static Object convertValueString(final String valueString, final Yaml yaml) {
+        return convertValueString(valueString, yaml, "A config value");
+    }
+
+    private static Object convertValueString(final String valueString, final Yaml yaml, final String owner) {
         try {
             Object replaceValue = yaml.load(valueString);
             if (replaceValue instanceof String || replaceValue instanceof Integer || replaceValue instanceof Long || replaceValue instanceof Boolean || replaceValue instanceof ArrayList) {
@@ -123,7 +128,8 @@ public class YamlConfigLoaderUtils {
                 return valueString;
             }
         } catch (Exception e) {
-            log.warn("yaml convert value type error, use origin values string. valueString={}", valueString, e);
+            // Neither the value nor the exception, which quotes it: the value can be a password or a token.
+            log.warn("{} is not valid YAML, use it as a plain string", owner);
             return valueString;
         }
     }
@@ -1722,6 +1728,9 @@ public class YamlConfigLoaderUtils {
                     return true;
                 case "host":
                     cfg.setHost(ConfigFieldValues.referenceValue(value, String.class, "org.apache.skywalking.oap.server.receiver.zabbix.provider.ZabbixModuleConfig.host"));
+                    return true;
+                case "maxFrameLength":
+                    cfg.setMaxFrameLength(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.receiver.zabbix.provider.ZabbixModuleConfig.maxFrameLength"));
                     return true;
                 case "port":
                     cfg.setPort(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.receiver.zabbix.provider.ZabbixModuleConfig.port"));
