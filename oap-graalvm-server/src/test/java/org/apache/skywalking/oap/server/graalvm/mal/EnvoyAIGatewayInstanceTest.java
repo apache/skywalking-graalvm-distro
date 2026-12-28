@@ -59,18 +59,33 @@ class EnvoyAIGatewayInstanceTest extends MALScriptComparisonBase {
             .put("gen_ai_response_model", "gpt-4o-mini")
             .build();
 
+        // Agent Router 1.2 adds gen_ai_backend; a failed request also carries error_type.
+        ImmutableMap<String, String> backendScope = ImmutableMap.<String, String>builder()
+            .putAll(scope)
+            .put("gen_ai_backend", "default/openai")
+            .build();
+
+        ImmutableMap<String, String> failedBackendScope = ImmutableMap.<String, String>builder()
+            .putAll(backendScope)
+            .put("error_type", "_OTHER")
+            .build();
+
         return ImmutableMap.<String, SampleFamily>builder()
             .put("gen_ai_server_request_duration_count",
                 SampleFamilyBuilder.newBuilder(
                     sample("gen_ai_server_request_duration_count", scope, 50.0 * scale, timestamp),
                     sample("gen_ai_server_request_duration_count", providerScope, 50.0 * scale, timestamp),
-                    sample("gen_ai_server_request_duration_count", modelScope, 50.0 * scale, timestamp)
+                    sample("gen_ai_server_request_duration_count", modelScope, 50.0 * scale, timestamp),
+                    sample("gen_ai_server_request_duration_count", backendScope, 45.0 * scale, timestamp),
+                    sample("gen_ai_server_request_duration_count", failedBackendScope, 5.0 * scale, timestamp)
                 ).build())
             .put("gen_ai_server_request_duration_sum",
                 SampleFamilyBuilder.newBuilder(
                     sample("gen_ai_server_request_duration_sum", scope, 25.0 * scale, timestamp),
                     sample("gen_ai_server_request_duration_sum", providerScope, 25.0 * scale, timestamp),
-                    sample("gen_ai_server_request_duration_sum", modelScope, 25.0 * scale, timestamp)
+                    sample("gen_ai_server_request_duration_sum", modelScope, 25.0 * scale, timestamp),
+                    sample("gen_ai_server_request_duration_sum", backendScope, 22.0 * scale, timestamp),
+                    sample("gen_ai_server_request_duration_sum", failedBackendScope, 3.0 * scale, timestamp)
                 ).build())
             .put("gen_ai_server_request_duration",
                 SampleFamilyBuilder.newBuilder(
@@ -86,17 +101,21 @@ class EnvoyAIGatewayInstanceTest extends MALScriptComparisonBase {
                     tokenSample(providerScope, "input", 5000.0 * scale, timestamp),
                     tokenSample(providerScope, "output", 3000.0 * scale, timestamp),
                     tokenSample(modelScope, "input", 5000.0 * scale, timestamp),
-                    tokenSample(modelScope, "output", 3000.0 * scale, timestamp)
+                    tokenSample(modelScope, "output", 3000.0 * scale, timestamp),
+                    tokenSample(backendScope, "input", 5000.0 * scale, timestamp),
+                    tokenSample(backendScope, "output", 3000.0 * scale, timestamp)
                 ).build())
             .put("gen_ai_server_time_to_first_token_count",
                 SampleFamilyBuilder.newBuilder(
                     sample("gen_ai_server_time_to_first_token_count", scope, 40.0 * scale, timestamp),
-                    sample("gen_ai_server_time_to_first_token_count", modelScope, 40.0 * scale, timestamp)
+                    sample("gen_ai_server_time_to_first_token_count", modelScope, 40.0 * scale, timestamp),
+                    sample("gen_ai_server_time_to_first_token_count", backendScope, 40.0 * scale, timestamp)
                 ).build())
             .put("gen_ai_server_time_to_first_token_sum",
                 SampleFamilyBuilder.newBuilder(
                     sample("gen_ai_server_time_to_first_token_sum", scope, 8.0 * scale, timestamp),
-                    sample("gen_ai_server_time_to_first_token_sum", modelScope, 8.0 * scale, timestamp)
+                    sample("gen_ai_server_time_to_first_token_sum", modelScope, 8.0 * scale, timestamp),
+                    sample("gen_ai_server_time_to_first_token_sum", backendScope, 8.0 * scale, timestamp)
                 ).build())
             .put("gen_ai_server_time_to_first_token",
                 SampleFamilyBuilder.newBuilder(
@@ -107,12 +126,14 @@ class EnvoyAIGatewayInstanceTest extends MALScriptComparisonBase {
             .put("gen_ai_server_time_per_output_token_count",
                 SampleFamilyBuilder.newBuilder(
                     sample("gen_ai_server_time_per_output_token_count", scope, 40.0 * scale, timestamp),
-                    sample("gen_ai_server_time_per_output_token_count", modelScope, 40.0 * scale, timestamp)
+                    sample("gen_ai_server_time_per_output_token_count", modelScope, 40.0 * scale, timestamp),
+                    sample("gen_ai_server_time_per_output_token_count", backendScope, 40.0 * scale, timestamp)
                 ).build())
             .put("gen_ai_server_time_per_output_token_sum",
                 SampleFamilyBuilder.newBuilder(
                     sample("gen_ai_server_time_per_output_token_sum", scope, 2.0 * scale, timestamp),
-                    sample("gen_ai_server_time_per_output_token_sum", modelScope, 2.0 * scale, timestamp)
+                    sample("gen_ai_server_time_per_output_token_sum", modelScope, 2.0 * scale, timestamp),
+                    sample("gen_ai_server_time_per_output_token_sum", backendScope, 2.0 * scale, timestamp)
                 ).build())
             .put("gen_ai_server_time_per_output_token",
                 SampleFamilyBuilder.newBuilder(

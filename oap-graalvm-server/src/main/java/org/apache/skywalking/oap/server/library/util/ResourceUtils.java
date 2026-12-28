@@ -23,6 +23,7 @@ import java.io.FileNotFoundException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -123,7 +124,8 @@ public class ResourceUtils {
             File file = inConfigDirectory(configDirectory, path);
             return Objects.requireNonNull(file != null && file.exists() ? file : null, path).toPath();
         }
-        return new File(Objects.requireNonNull(ResourceUtils.class.getClassLoader().getResource(path)).getPath()).toPath();
+        URL url = Objects.requireNonNull(ResourceUtils.class.getClassLoader().getResource(path));
+        return resourceFile(url).toPath();
     }
 
     /**
@@ -161,7 +163,18 @@ public class ResourceUtils {
         if (url == null) {
             throw new FileNotFoundException(notFound + name);
         }
-        return url.getPath();
+        return resourceFile(url).getPath();
+    }
+
+    private static File resourceFile(URL url) {
+        if (!"file".equals(url.getProtocol())) {
+            return new File(url.getPath());
+        }
+        try {
+            return new File(url.toURI());
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException("Invalid resource URL: " + url, e);
+        }
     }
 
     /**

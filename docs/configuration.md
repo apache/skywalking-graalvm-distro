@@ -388,6 +388,7 @@ Set `SW_RECEIVER_ZABBIX=default` to enable.
 |---------|---------------------|---------|
 | port | `SW_RECEIVER_ZABBIX_PORT` | `10051` |
 | host | `SW_RECEIVER_ZABBIX_HOST` | `0.0.0.0` |
+| maxFrameLength | `SW_RECEIVER_ZABBIX_MAX_FRAME_LENGTH` | `4194304` (bytes; a larger Zabbix payload is refused) |
 
 ---
 
@@ -440,6 +441,9 @@ Set `SW_KAFKA_FETCHER=default` to enable.
 | consumers | `SW_KAFKA_FETCHER_CONSUMERS` | `1` |
 | kafkaHandlerThreadPoolSize | `SW_KAFKA_HANDLER_THREAD_POOL_SIZE` | `-1` |
 | kafkaHandlerThreadPoolQueueSize | `SW_KAFKA_HANDLER_THREAD_POOL_QUEUE_SIZE` | `-1` |
+
+The Kafka client is 4.2 (as upstream's), so the fetcher and the Kafka exporters need Kafka brokers 2.1 or newer, and a
+custom client setting Kafka 4 rejects fails the boot.
 
 ---
 

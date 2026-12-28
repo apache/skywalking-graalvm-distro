@@ -66,7 +66,7 @@ services:
       - e2e
 
   producer1:
-    image: "ghcr.io/apache/skywalking-java/skywalking-java:${SW_AGENT_JAVA_COMMIT}-java${SW_AGENT_JDK_VERSION}"
+    image: "ghcr.io/apache/skywalking-java/skywalking-java:${SW_AGENT_JAVA_COMMIT}-java11"
     command: ["java", "-jar", "/jars/services_provider.jar"]
     volumes:
       - service-jars:/jars
@@ -101,7 +101,7 @@ services:
         condition: service_completed_successfully
 
   producer2:
-    image: "ghcr.io/apache/skywalking-java/skywalking-java:${SW_AGENT_JAVA_COMMIT}-java${SW_AGENT_JDK_VERSION}"
+    image: "ghcr.io/apache/skywalking-java/skywalking-java:${SW_AGENT_JAVA_COMMIT}-java11"
     command: ["java", "-jar", "/jars/services_provider.jar"]
     volumes:
       - service-jars:/jars
@@ -144,7 +144,7 @@ services:
         condition: service_healthy
 
   consumer:
-    image: "ghcr.io/apache/skywalking-java/skywalking-java:${SW_AGENT_JAVA_COMMIT}-java${SW_AGENT_JDK_VERSION}"
+    image: "ghcr.io/apache/skywalking-java/skywalking-java:${SW_AGENT_JAVA_COMMIT}-java11"
     command: ["java", "-jar", "/jars/services_consumer.jar"]
     volumes:
       - service-jars:/jars
