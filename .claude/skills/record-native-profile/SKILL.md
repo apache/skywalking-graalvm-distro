@@ -279,7 +279,8 @@ So decide in this order:
    for twice the time, and ask what that knows and your recording does not:
 
    ```bash
-   make -C $DISTRO record-profile SCENARIOS=<yours> OUT_DIR=<dir>/more BASE_PROFILE=<recorded>[,<base>] RATE=2 DURATION=<twice its own>
+   make -C $DISTRO record-profile SCENARIOS=<yours> OUT_DIR=<dir>/more BASE_PROFILE=<recorded>[,<base>] RATE=2 DURATION=<twice its own> \
+     [EXTENSION_JARS=... LIBS=... KNOWN_GAPS=...]
    make -C $DISTRO read-profile PGO_PROFILE=<recorded>[,<base>] OTHER_LOAD=<dir>/more/oap.iprof [EXTENSION_JARS=... SOURCES=...] [LIBS=...]
    ```
 

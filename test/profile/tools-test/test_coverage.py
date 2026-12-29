@@ -187,6 +187,18 @@ class CoverageTest(unittest.TestCase):
         self.calls.update({base + ".start()V": 2, RECEIVER + "SecondProvider.prepare()V": 1})
         self.assert_passes()
 
+    def test_provider_whose_child_was_selected(self):
+        # What the child inherits is called on the parent's class
+        parent = RECEIVER + "ReceiverProvider"
+        self.classes[parent]["methods"] += [method("prepare"), method("notifyAfterCompleted")]
+        self.classes.update(module(RECEIVER, "Child", "child", start=False, parent=parent))
+        self.classes[RECEIVER + "ChildProvider"]["methods"].append(method("prepare"))
+        self.services.append(RECEIVER + "ChildProvider")
+        self.calls.update({RECEIVER + "ChildProvider.prepare()V": 1, parent + ".notifyAfterCompleted()V": 1})
+        self.assertNotIn("child/child (", self.assert_missing("receiver/default"))
+        self.calls.update({parent + ".start()V": 2, parent + ".prepare()V": 1})
+        self.assert_passes()
+
     def test_provider_no_jar_has(self):
         self.services.append("com.example.TrackProvider")
         self.assertIn("name its jar with --extension-jar", self.assert_missing("com.example.TrackProvider"))
@@ -197,6 +209,9 @@ class CoverageTest(unittest.TestCase):
         self.assertNotIn("_forEach", self.assert_missing("customer$region"))
         self.calls[rule + ".id0()V"] = 100
         self.assert_passes()
+        # Of a rule whose name begins as that of another
+        self.generated.append(METRICS + "SampleCpmMetrics$local")
+        self.assert_missing("SampleCpmMetrics$local")
 
     def test_own_query_dao_outside_its_providers_package(self):
         own = {"com.example.query.TrackDAO": {"interfaces": [CORE + "storage.DAO"], "methods": [method("track")]}}
@@ -226,6 +241,14 @@ class CoverageTest(unittest.TestCase):
         self.calls[base + "LogHandler.handle" + RECORD] = 10
         self.assert_missing("NettyHandler.channelRead0")
         self.calls[netty + ".channelRead0" + MESSAGE] = 10
+        self.assert_passes()
+
+    def test_zipkin_kafka_handler(self):
+        # Of its own, with a private method for each message
+        handler = SKYWALKING + "server.receiver.zipkin.kafka.KafkaHandler"
+        self.classes[handler] = {"methods": [method("start"), method("handleRecord", "([B)V", access=0x0002)]}
+        self.assert_missing("KafkaHandler.handleRecord")
+        self.calls[handler + ".handleRecord([B)V"] = 10
         self.assert_passes()
 
     def test_own_code(self):

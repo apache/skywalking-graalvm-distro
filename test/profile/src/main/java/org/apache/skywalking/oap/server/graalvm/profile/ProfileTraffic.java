@@ -18,7 +18,9 @@
 
 package org.apache.skywalking.oap.server.graalvm.profile;
 
+import java.net.http.HttpResponse;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -44,10 +46,12 @@ import java.util.stream.Collectors;
 public final class ProfileTraffic {
     /**
      * What the OAP counts when it gets more than it can take. The ways it goes then would be the hot ones of the profile.
+     * Neither spans that were not sampled nor data it could not read: some of the traffic is malformed on purpose.
      */
     private static final Pattern LOST = Pattern.compile(
-        "^(metrics_aggregator_abandon|persistence_timer_bulk_error_count|remote_out_error_count"
-            + "|watermark_circuit_breaker_break_count)(?:_total)?(?:\\{.*})? (\\S+)$", Pattern.MULTILINE);
+        "^(metrics_aggregator_abandon|persistence_timer_bulk_error_count|remote_(?:in|out)_error_count"
+            + "|watermark_circuit_breaker_break_count|spans_dropped_count(?=\\{.*reason=\"(?!sampled)))"
+            + "(?:_total)?(?:\\{.*})? (\\S+)$", Pattern.MULTILINE);
 
     /**
      * Makes one kind of traffic for the OAP that counts its calls.
@@ -70,7 +74,12 @@ public final class ProfileTraffic {
         private Counter(final Traffic traffic, final Oap oap, final double rate) {
             this.traffic = traffic;
             this.oap = oap;
-            periodNanos = (long) (TimeUnit.MILLISECONDS.toNanos(traffic.periodMillis()) / rate);
+            final double period = TimeUnit.MILLISECONDS.toNanos(traffic.periodMillis()) / rate;
+            // So that no rate is one that sends nothing, or without a pause, nor one that is not a number
+            if (!(period >= 1 && period <= TimeUnit.DAYS.toNanos(1))) {
+                throw new IllegalArgumentException("cannot send " + traffic.name() + " at " + rate + " times its rate");
+            }
+            periodNanos = (long) period;
         }
 
         private boolean failed() {
@@ -179,7 +188,10 @@ public final class ProfileTraffic {
             threads.add(start(asker, end));
         }
         for (final Thread thread : threads) {
-            thread.join();
+            // Reads the OAP's own metrics as often as a Prometheus does
+            while (!thread.join(Duration.ofSeconds(15))) {
+                lost();
+            }
         }
         // The last calls are still on their way
         oap.channel.shutdown().awaitTermination(10, TimeUnit.SECONDS);
@@ -192,7 +204,13 @@ public final class ProfileTraffic {
     private String lost() {
         final Map<String, Double> lost = new TreeMap<>();
         try {
-            final Matcher counts = LOST.matcher(oap.get(1234, "/metrics", Map.of()).body());
+            final HttpResponse<String> metrics = oap.get(1234, "/metrics", Map.of());
+            // The label that all of the OAP's own metrics have. A count that is zero may be missing
+            if (metrics.statusCode() != 200 || !metrics.body().contains("sw_backend_instance=")) {
+                return "the OAP does not tell what it lost: port 1234 answers HTTP " + metrics.statusCode() + " "
+                    + Oap.cut(metrics.body());
+            }
+            final Matcher counts = LOST.matcher(metrics.body());
             while (counts.find()) {
                 lost.merge(counts.group(1), Double.parseDouble(counts.group(2)), Double::sum);
             }

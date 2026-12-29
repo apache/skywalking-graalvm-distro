@@ -18,7 +18,9 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from images import PROFILE, profile, run
 
@@ -110,6 +112,79 @@ class RegistryTest(unittest.TestCase):
                 self.assert_refused("not a whole profile")
         os.remove(self.zst)
         self.assert_refused("record a profile first")
+
+    def test_records_no_reader_can_use(self):
+        def broken(change):
+            with open(self.iprof) as good:
+                data = json.load(good)
+            change(data)
+            self.write(json.dumps(data), self.path("other"))
+            self.pack(self.path("other"))
+
+        broken(lambda data: None)
+        self.assertEqual(0, self.check()[0])
+        for change in (lambda data: data["methods"][0].update(signature=[]),
+                       lambda data: data["methods"][0].update(signature=[1]),
+                       lambda data: data["callCountProfiles"][0].update(ctx="1:invalid"),
+                       lambda data: data["callCountProfiles"][0].update(records=["1"]),
+                       lambda data: data["conditionalProfiles"].append({"ctx": "1:4", "records": [7, 0]}),
+                       lambda data: data["virtualInvokeProfiles"].append({"ctx": "2:4", "records": [1, 5]}),
+                       lambda data: data.pop("conditionalProfiles")):
+            with self.subTest(change):
+                broken(change)
+                self.assert_refused("not a whole profile")
+
+    def push(self, storage):
+        """Pushes to a registry that takes uploads at a storage: what each was sent, as (method, path, login)."""
+        seen, stored = {"registry": [], "storage": []}, {}
+
+        class Registry(BaseHTTPRequestHandler):
+            def answer(self):
+                name = "registry" if self.server is servers[0] else "storage"
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                login = self.headers.get("Authorization")
+                seen[name].append((self.command, self.path, login))
+                status, headers, sent = 404, {}, b""
+                if name == "registry" and not login:
+                    status, headers = 401, {"WWW-Authenticate": 'Basic realm="registry"'}
+                elif self.command == "POST":
+                    status, headers = 202, {"Location": storage.format(*(server.server_port for server in servers))}
+                elif self.command == "PUT":
+                    stored[self.path.rpartition("digest=")[2] if "digest=" in self.path else self.path] = body
+                    status = 201
+                elif (key := self.path if "/manifests/" in self.path else self.path.rpartition("/")[2]) in stored:
+                    status, sent = 200, stored[key]
+                self.send_response(status)
+                for header, value in {**headers, "Content-Length": len(sent)}.items():
+                    self.send_header(header, str(value))
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(sent)
+
+            do_GET = do_HEAD = do_POST = do_PUT = answer
+
+            def log_message(self, *_):
+                pass
+
+        servers = [ThreadingHTTPServer(("127.0.0.1", 0), Registry) for _ in range(2)]
+        for server in servers:
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+        code, printed = run("registry.sh", "push", self.directory, REGISTRY_USER="me", REGISTRY_TOKEN="secret",
+                            PROFILE_REPOSITORY=f"127.0.0.1:{servers[0].server_port}/oap/compiling-policy")
+        self.assertEqual(0, code, printed)
+        self.assertIn("compiling-policy:latest@sha256:", printed)
+        return seen
+
+    def test_only_the_registry_gets_the_login(self):
+        seen = self.push("http://127.0.0.1:{1}/bucket?signature=1")
+        self.assertEqual([("PUT", None)] * 2, [(method, login) for method, _, login in seen["storage"]])
+        for location in "http://127.0.0.1:{0}/upload", "/upload?state=1":
+            with self.subTest(location):
+                seen = self.push(location)
+                self.assertEqual([], seen["storage"])
+                self.assertEqual(4, len([1 for method, _, login in seen["registry"] if method == "PUT" and login]))
 
     def test_names(self):
         local = f"local@sha256:{digest(self.iprof)}"
@@ -267,6 +342,8 @@ esac
         self.assertEqual(0, code, printed)
         self.assertTrue([call for call in calls if " down " in call])
         self.assertEqual([], [call for call in calls if not call.startswith("native-profile-") or "theirs" in call])
+        # Not a process ID, which another recorder of the same second may have
+        self.assertRegex(calls[-1], r"^native-profile-\d{8}t\d{6}z-[0-9a-f]{12} ")
         self.write("fleet/scenario.env", "COMPOSE_PROJECT_NAME=theirs\n")
         code, printed, calls = self.check("fleet")
         self.assertNotEqual(0, code)

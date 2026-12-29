@@ -80,6 +80,7 @@ final class HttpQueries implements Queries {
         for (int i = 0; i < PER_ROUND; i++) {
             final Map<String, Object> request = requests.get((round * PER_ROUND + i) % requests.size());
             final String title = request.get("port") + Samples.text(request.get("path"))
+                + (request.containsKey("layer") ? " of " + request.get("layer") : "")
                 + (request.containsKey("body") ? " " + request.get("body") : " " + request.getOrDefault("params", ""));
             sent += ask(title, request) ? 1 : 0;
         }

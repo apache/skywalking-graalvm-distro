@@ -33,5 +33,4 @@ ProfileTaskServiceHandler\.(reportTaskFinish|goProfileReport)|(AsyncProfiler|Ppr
 
 # Runs at boot only
 ai-agent-conversation/none only stands for the module when it is turned off
-HttpServerHandler\.channelRead0 answers a scrape of the OAP's own metrics, once in some seconds
 (admin-server|query-server|receiver-sharing-server|configuration|telemetry)/(default|none) starts or stands for a service, has no data of its own

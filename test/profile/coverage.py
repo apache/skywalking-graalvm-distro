@@ -82,14 +82,17 @@ PROVIDERS = "META-INF/services/org.apache.skywalking.oap.server.library.module.M
 EXTENSION = "META-INF/oap-graalvm-extension.properties"
 HTTP = re.compile(r"Lcom/linecorp/armeria/server/annotation/(Get|Post|Put|Delete|Patch|Head);")
 GRPC = re.compile(r".*Grpc\$\w+ImplBase")
-# Handlers of other servers and clients: what they descend from, and the method that takes the data
+# Handlers of other servers and clients: the method that takes the data, public or not, and what its class is or descends from
 HANDLERS = {"channelRead0": re.compile(r"io\.netty\.channel\.SimpleChannelInboundHandler"),
-            "handle": re.compile(r".*\.kafka\.provider\.handler\.KafkaHandler")}
+            "handle": re.compile(r".*\.kafka\.provider\.handler\.KafkaHandler"),
+            "handleRecord": re.compile(r".*\.receiver\.zipkin\.kafka\.KafkaHandler")}
 # The GraphQL types whose fields a resolver serves; GraphQLResolver<T> those of any other. Not of T alone: upstream has
 # no such resolver, and the wider match errs towards reporting a method
 RESOLVERS = {"Query": re.compile(r"graphql\.kickstart\.tools\.GraphQLQueryResolver"),
              "Mutation": re.compile(r"graphql\.kickstart\.tools\.GraphQLMutationResolver"),
              None: re.compile(r"graphql\.kickstart\.tools\.GraphQLResolver")}
+# What the MAL compiler generates next to the class of an expression, and runs with it
+COMPANION = re.compile(r"(.+)\$_(?:tag|instance|forEach|decorate)(?:_\d+)?")
 SCHEMA_TOKEN = re.compile(r'"""(?:\\"""|.)*?"""|"(?:\\.|[^"\\\n])*"|#[^\n]*|\w+|[^\s\w]', re.S)
 SCHEMA_KEYWORDS = {"type", "input", "interface", "enum", "union", "scalar", "schema", "directive"}
 PRIMITIVES = {"void": "V", "boolean": "Z", "byte": "B", "char": "C", "short": "S", "int": "I", "long": "J", "float": "F",
@@ -159,9 +162,8 @@ def parse(data):
                         constant = pool.get(code[1] if code[0] == 0x12 else code[1] << 8 | code[2])
                         constants[name] = pool[constant] if isinstance(constant, int) else None
                 position = end
-            # None of static, bridge, abstract or synthetic, and public; Netty's method is a protected one
-            if is_method and not access & 0x1448 and (access & 0x0001 or access & 0x0004 and name == "channelRead0") \
-                    and not name.startswith("<"):
+            # None of static, bridge, abstract or synthetic
+            if is_method and not access & 0x1448 and (access & 0x0001 or name in HANDLERS) and not name.startswith("<"):
                 methods.append((name, descriptor, annotations))
     return ClassFile(parents, methods, constants, concrete)
 
@@ -244,7 +246,7 @@ class Classes:
             for method, descriptor, annotations in file.methods:
                 if any(HTTP.fullmatch(a) for a in annotations) or \
                         grpc and "Lio/grpc/stub/StreamObserver;)" in descriptor or \
-                        method in HANDLERS and self.descends(name, HANDLERS[method]):
+                        method in HANDLERS and (HANDLERS[method].fullmatch(name) or self.descends(name, HANDLERS[method])):
                     yield name, method, descriptor, False
                     continue
                 # A field "alarm" may be served by alarm() or getAlarm()
@@ -356,15 +358,16 @@ def main():
     zones = collections.OrderedDict()
     generated = set(classes.generated)
 
-    def is_closure(name):
-        """Those of an expression ($_forEach...) run with it. A rule may have a $ in its name too."""
-        return any(name[:at.start()] in generated for at in re.finditer(r"\$", name))
+    def is_companion(name):
+        """A rule may have a $ in its name too."""
+        companion = COMPANION.fullmatch(name)
+        return companion and companion[1] in generated
 
     for zone, package, entry in RULE_ZONES:
         zones[zone] = args.min_runs, {
             name[len(package):]: sum(count for (method, _), count in calls[name].items() if method in entry)
             for name in classes.generated
-            if name.startswith(package) and "." not in name[len(package):] and not is_closure(name)}
+            if name.startswith(package) and "." not in name[len(package):] and not is_companion(name)}
     entry_points = list(classes.entry_points())
     for what, found in ("generated rules", classes.generated), ("entry points", entry_points), ("providers", classes.providers):
         if not found:
@@ -372,24 +375,29 @@ def main():
     called = {(name, (method, descriptor)) for name, method, descriptor, _ in entry_points
               if calls[name][method, descriptor] >= args.min_calls}
 
-    def starter(provider):
-        """The class whose start() it has."""
-        while provider in classes.files and all(method != "start" for method, _, _ in classes.files[provider].methods):
+    def inherited(provider):
+        """By method the class whose it has, itself or a parent."""
+        found = {}
+        while provider in classes.files:
+            for method, descriptor, _ in classes.files[provider].methods:
+                found.setdefault((method, descriptor), provider)
             provider = classes.files[provider].parents[0]
-        return provider
+        return found
 
-    starters = {provider: starter(provider) for provider in classes.providers}
-    shared = collections.Counter(starters.values())
+    resolved = {provider: inherited(provider) for provider in classes.providers}
+    START = "start", "()V"
 
     def starts(provider):
-        """How often it started. Where several inherit one start(), only one whose own methods the boot called: of one that
-        is not selected it asks the name and the module alone."""
-        count = calls[starters[provider]]["start", "()V"]
-        if shared[starters[provider]] == 1 or starters[provider] == provider:
+        """How often it started. Where several have one start(), only one with another method that none of them has and the
+        boot called: of one that is not selected it asks the name and the module alone."""
+        methods = resolved[provider]
+        count = calls[methods.get(START)][START]
+        others = [other for one, other in resolved.items() if one != provider and other.get(START) == methods.get(START)]
+        if not others:
             return count
-        return min(count, max((calls[provider][method, descriptor]
-                               for method, descriptor, _ in classes.files[provider].methods
-                               if method not in ("name", "module")), default=0))
+        return min(count, max((calls[owner][method] for method, owner in methods.items()
+                               if method[0] not in ("name", "module") and all(other.get(method) != owner for other in others)),
+                              default=0))
 
     # Runs of the code in each provider's package, without those of a provider's package inside it. The providers
     # themselves do not count: every one that is loaded runs

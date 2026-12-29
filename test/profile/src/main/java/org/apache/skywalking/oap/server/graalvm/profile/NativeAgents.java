@@ -134,13 +134,16 @@ final class NativeAgents implements Traffic {
     }
 
     List<SegmentObject> trace(final int sequence) {
-        return trace(sequence, System.currentTimeMillis() - 200, 20 + random.nextInt(80), random.nextInt(RESOURCES.length));
+        return trace(sequence, 20 + random.nextInt(80), random.nextInt(RESOURCES.length));
     }
 
     /**
+     * A request that is just over.
+     *
+     * @param least   how long it takes, or longer when a call in it does
      * @param entered which of the endpoints it calls
      */
-    List<SegmentObject> trace(final int sequence, final long start, final int millis, final int entered) {
+    List<SegmentObject> trace(final int sequence, final int least, final int entered) {
         final int all = SERVICES * INSTANCES;
         final int caller = sequence % all;
         final int callee = (caller * 7 + 3 + random.nextInt(3)) % all;
@@ -149,6 +152,10 @@ final class NativeAgents implements Traffic {
         final boolean error = random.nextInt(50) == 0;
         final int called = random.nextInt(RESOURCES.length);
         final boolean cacheWrite = random.nextInt(4) == 0;
+        final int cached = 1 + random.nextInt(random.nextInt(50) == 0 ? 200 : 4);
+        final int[] queried = {query(), query()};
+        final int millis = Math.max(least, 30 + Math.max(cached, Math.max(queried[0], queried[1])));
+        final long start = System.currentTimeMillis() - millis;
 
         final SegmentObject first = segment(traceId, ".a", caller)
             .addSpans(span(3, 0, start + 12, millis - 14, "/api/v1/" + RESOURCES[called] + "/{id}", SpanType.Exit,
@@ -156,16 +163,15 @@ final class NativeAgents implements Traffic {
                           .setPeer(peer).setIsError(error)
                           .addTags(tag("url", "http://" + peer + "/api/v1/" + RESOURCES[called] + "/17"))
                           .addTags(tag("http.method", "GET")))
-            .addSpans(span(2, 0, start + 6, 1 + random.nextInt(random.nextInt(50) == 0 ? 200 : 4),
-                           cacheWrite ? "Redis/SET" : "Redis/GET", SpanType.Exit, SpanLayer.Cache, 57)
+            .addSpans(span(2, 0, start + 6, cached, cacheWrite ? "Redis/SET" : "Redis/GET", SpanType.Exit, SpanLayer.Cache, 57)
                           .setPeer("redis-" + caller % 5 + ".cache:6379")
                           .addTags(tag("cache.type", "Redis")).addTags(tag("cache.op", cacheWrite ? "write" : "read"))
                           .addTags(tag("cache.cmd", cacheWrite ? "SET" : "GET"))
                           .addTags(tag("cache.key", "session:" + random.nextInt(1 << 20))))
-            .addSpans(sql(1, start + 2))
+            .addSpans(sql(start + 2, queried[0]))
             .addSpans(entry(start, millis, entered, error)).build();
         final SegmentObject second = segment(traceId, ".b", callee)
-            .addSpans(sql(1, start + 18))
+            .addSpans(sql(start + 18, queried[1]))
             .addSpans(entry(start + 14, millis - 18, called, error).addRefs(
                 SegmentReference.newBuilder().setRefType(RefType.CrossProcess).setTraceId(traceId)
                                 .setParentTraceSegmentId(first.getTraceSegmentId()).setParentSpanId(3)
@@ -193,10 +199,13 @@ final class NativeAgents implements Traffic {
             .addTags(tag("http.method", "GET")).addTags(tag("http.status_code", error ? "500" : "200")).setIsError(error);
     }
 
-    private SpanObject.Builder sql(final int id, final long start) {
+    private int query() {
         // Every 50th statement is past the slow threshold
-        return span(id, 0, start, random.nextInt(50) == 0 ? 300 + random.nextInt(300) : 1 + random.nextInt(6),
-                    "Mysql/JDBI/PreparedStatement/executeQuery", SpanType.Exit, SpanLayer.Database, 33)
+        return random.nextInt(50) == 0 ? 300 + random.nextInt(300) : 1 + random.nextInt(6);
+    }
+
+    private SpanObject.Builder sql(final long start, final int millis) {
+        return span(1, 0, start, millis, "Mysql/JDBI/PreparedStatement/executeQuery", SpanType.Exit, SpanLayer.Database, 33)
             .setPeer("mysql-" + random.nextInt(5) + ".db:3306").addTags(tag("db.type", "Mysql"))
             .addTags(tag("db.instance", "shop"))
             .addTags(tag("db.statement", "SELECT id, name FROM t_" + random.nextInt(50) + " WHERE id = ?"));

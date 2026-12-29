@@ -56,11 +56,18 @@ public final class KeptStream<M> {
         if (stream != null && (sent == messages || failed.get())) {
             finish();
         }
-        final boolean first = stream == null;
-        if (first) {
+        // Built first: a stream whose first message is missing would have no sender
+        final M built = message.apply(stream == null);
+        if (stream == null) {
             open();
         }
-        stream.onNext(message.apply(first));
+        try {
+            stream.onNext(built);
+        } catch (RuntimeException e) {
+            stream.onError(e);
+            stream = null;
+            throw e;
+        }
         sent++;
     }
 

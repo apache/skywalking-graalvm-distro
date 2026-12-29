@@ -127,7 +127,7 @@ final class ProfilingTasks implements Traffic {
         // The agent has the task, and a request that lasts as long as its snapshots
         final int millis = SNAPSHOTS * DUMP_PERIOD + 50;
         TimeUnit.MILLISECONDS.sleep(millis + 100);
-        final List<SegmentObject> trace = agents.trace(instance, System.currentTimeMillis() - millis, millis, resource);
+        final List<SegmentObject> trace = agents.trace(instance, millis, resource);
         final SegmentObject profiled = trace.get(0);
         task.segment = profiled;
         final StreamObserver<SegmentObject> segments =

@@ -100,8 +100,9 @@ def profile(path, calls, ways=(), met=()):
 
     def names(descriptor):
         while descriptor:
-            end = descriptor.index(";") + 1 if descriptor[0] == "L" else 1
-            yield descriptor[1:end - 1].replace("/", ".") if descriptor[0] == "L" else PRIMITIVES[descriptor[0]]
+            end = descriptor.index(";") + 1 if descriptor[0] == "L" else 2 if descriptor[0] == "[" else 1
+            yield descriptor[1:end - 1].replace("/", ".") if descriptor[0] == "L" else \
+                descriptor[:end] if descriptor[0] == "[" else PRIMITIVES[descriptor[0]]
             descriptor = descriptor[end:]
 
     for number, (called, count) in enumerate(calls.items(), 1):

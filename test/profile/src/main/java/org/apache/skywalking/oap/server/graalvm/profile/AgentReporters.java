@@ -154,8 +154,9 @@ final class AgentReporters implements Traffic {
     }
 
     private void otlp(final String path, final byte[] protobuf, final String json) throws Exception {
-        oap.send(12800, path, "application/x-protobuf", protobuf);
-        json(path, json);
+        // What was rejected is told with a 200, in an answer that is empty otherwise
+        oap.send(12800, path, "application/x-protobuf", protobuf, String::isEmpty);
+        oap.send(12800, path, "application/json", json.getBytes(StandardCharsets.UTF_8), "{}"::equals);
     }
 
     private void json(final String path, final String body) throws Exception {

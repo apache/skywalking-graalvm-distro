@@ -156,6 +156,11 @@ class ReadProfileTest(unittest.TestCase):
         self.iprof = profile(self.path("oap.iprof"), {READ: 90_000}, ways=[(READ, 4, {7: 0, 9: 90_000})])
         self.assertIn("size: to line 12 100 | to line 14 9,900; the profile: never reached", self.read("--other-load", other)[1])
 
+    def test_other_load_shows_a_condition_that_only_has_zeros_in_the_profile(self):
+        other = profile(self.path("other.iprof"), {READ: 10_000}, ways=[(READ, 4, {7: 600, 9: 9_400})])
+        self.iprof = profile(self.path("oap.iprof"), {READ: 90_000}, ways=[(READ, 4, {7: 0, 9: 0})])
+        self.assertIn("knows 0.00% of the 10,000 ways", self.read("--other-load", other)[1])
+
     def test_other_load_does_not_count_the_ways_nobody_knows(self):
         other = profile(self.path("other.iprof"), {READ: 10}, ways=[(READ, 19, {40: 60, 42: 20, -5: 900})])
         self.iprof = profile(self.path("oap.iprof"), {READ: 90_000}, ways=[(READ, 19, {40: 90_000, 42: 0})])

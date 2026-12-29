@@ -310,7 +310,7 @@ def judged(code, wanted, nulls, key, at):
 def never(counts):
     """The ways of a condition that were not taken. A few of 100,000 are the start of the process, or a race."""
     runs = sum(counts.values())
-    return {way for way, count in counts.items() if count * 100_000 < runs and way >= 0}
+    return {way for way, count in counts.items() if (not count or count * 100_000 < runs) and way >= 0}
 
 
 def listed(code, found):

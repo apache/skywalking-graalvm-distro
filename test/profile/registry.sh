@@ -53,6 +53,8 @@ MANIFEST_TYPE=application/vnd.oci.image.manifest.v1+json
 ANNOTATIONS=org.apache.skywalking.$ARTIFACT
 TIMESTAMP='^[0-9]{8}T[0-9]{6}Z$'
 WORK=
+# The file in it that status_of has curl read
+LOGIN=login
 trap '[ -z "$WORK" ] || rm -rf "$WORK"' EXIT
 
 fail() {
@@ -70,7 +72,7 @@ curl_config() { printf '%s = "%s"\n' "$1" "$(sed 's/[\"]/\\&/g' <<<"$2")"; }
 
 # Prints the HTTP status. The other arguments are curl's
 status_of() {
-    curl -sS -K "$WORK/login" -w '%{http_code}' "$@" || fail "$REGISTRY does not answer"
+    curl -sS -K "$WORK/$LOGIN" -w '%{http_code}' "$@" || fail "$REGISTRY does not answer"
 }
 
 # Fails unless the registry answers with this status. Arguments: the status, what it was asked for, curl's
@@ -91,7 +93,8 @@ login() {
     local action=$1 challenge realm service token credentials
     shift
     WORK=$(mktemp -d)
-    curl_config user-agent registry.sh >"$WORK/login"
+    curl_config user-agent registry.sh >"$WORK/anonymous"
+    cp "$WORK/anonymous" "$WORK/login"
     status_of -o /dev/null -D "$WORK/headers" "$@" >/dev/null
     challenge=$(tr -d '\r' <"$WORK/headers" | sed -n 's/^[Ww][Ww][Ww]-[Aa]uthenticate: *//p')
     [ -n "$challenge" ] || return 0
@@ -102,6 +105,7 @@ login() {
         *[Bb][Ee][Aa][Rr][Ee][Rr]\ *)
             realm=$(sed -n 's/.*realm="\([^"]*\)".*/\1/p' <<<"$challenge" | head -1)
             service=$(sed -n 's/.*service="\([^"]*\)".*/\1/p' <<<"$challenge" | head -1)
+            [[ $API = http:* || $realm = https:* ]] || fail "$REGISTRY wants the login sent unencrypted, to $realm"
             token=$(curl -fsS -K "$WORK/credentials" -G "$realm" ${service:+--data-urlencode "service=$service"} \
                 --data-urlencode "scope=repository:$NAME:$action" |
                 python3 -c 'import json, sys; t = json.load(sys.stdin); print(t.get("token") or t["access_token"])' 2>/dev/null) ||
@@ -155,7 +159,7 @@ PY
 }
 
 upload() {
-    local file=$1 sha location
+    local file=$1 sha location login=anonymous
     sha=sha256:$(digest "$file")
     [ "$(status_of -I -o /dev/null "$API/blobs/$sha")" != 200 ] || return 0
     expect 202 "start an upload" -X POST -H 'Content-Length: 0' -D "$WORK/headers" -o /dev/null "$API/blobs/uploads/"
@@ -164,11 +168,13 @@ upload() {
     case $location in
         /*) location=${API%%/v2/*}$location ;;
     esac
+    # A registry may name another host, whose URL is signed: that one does not get the login
+    [[ $location != "${API%%/v2/*}"/* ]] || login=login
     case $location in
         *\?*) location="$location&digest=$sha" ;;
         *) location="$location?digest=$sha" ;;
     esac
-    expect 201 "upload $(basename "$file")" -X PUT -H 'Content-Type: application/octet-stream' --data-binary @"$file" \
+    LOGIN=$login expect 201 "upload $(basename "$file")" -X PUT -H 'Content-Type: application/octet-stream' --data-binary @"$file" \
         -o /dev/null "$location"
     expect 200 "find $sha again" -I -o /dev/null "$API/blobs/$sha"
 }
@@ -203,10 +209,18 @@ check() {
 import json, sys
 profile = json.load(sys.stdin)
 types = {one["id"] for one in profile["types"] if one["name"]}
-methods = {one["id"] for one in profile["methods"] if one["name"] and types.issuperset(one["signature"])}
-calls = profile["callCountProfiles"]
-sys.exit(not (profile["version"] and types and methods and calls and sum(one["records"][0] for one in calls) > 0
-              and all(int(one["ctx"].split(":")[0]) in methods for one in calls)))' 2>/dev/null ||
+# A signature is the class, the return type and the parameter types
+methods = {one["id"] for one in profile["methods"]
+           if one["name"] and len(one["signature"]) > 1 and types.issuperset(one["signature"])}
+def whole(kind, size):
+    for one in profile[kind]:
+        method, _ = map(int, one["ctx"].split("<")[0].split(":"))
+        if method not in methods or len(one["records"]) % size or set(map(type, one["records"])) - {int}:
+            return False
+    return True
+sys.exit(not (profile["version"] and whole("callCountProfiles", 1) and whole("conditionalProfiles", 3)
+              and whole("virtualInvokeProfiles", 2)
+              and sum(one["records"][0] for one in profile["callCountProfiles"]) > 0))' 2>/dev/null ||
         fail "$zst is not a whole profile"
     echo "$zst: the profile of $timestamp, recorded from ${commit:-an unknown commit}"
 }

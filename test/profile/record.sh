@@ -61,8 +61,9 @@ ONLY_STORAGES=${STORAGES:-}
 ONLY_DURATION=${DURATION:-}
 export OAP_IMAGE=${OAP_IMAGE:-skywalking-oap-native:instrumented} RATE=${RATE:-1}
 timestamp=$(date -u +%Y%m%dT%H%M%SZ)
-# A name of this run alone, never the environment's or a scenario's: whatever has it is stopped, read and removed below
-COMPOSE_PROJECT_NAME=native-profile-$(tr '[:upper:]' '[:lower:]' <<<"$timestamp")-$$
+# A name of this run alone, never the environment's or a scenario's: whatever has it is stopped, read and removed below.
+# Random, as recorders in containers of one Docker daemon may have the same process ID
+COMPOSE_PROJECT_NAME=native-profile-$(tr '[:upper:]' '[:lower:]' <<<"$timestamp")-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
 export COMPOSE_PROJECT_NAME
 readonly COMPOSE_PROJECT_NAME
 export OAP_CPUSET=${OAP_CPUSET:-} STORAGE_CPUSET=${STORAGE_CPUSET:-} LOAD_CPUSET=${LOAD_CPUSET:-}

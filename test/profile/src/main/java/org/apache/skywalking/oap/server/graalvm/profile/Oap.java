@@ -36,6 +36,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.function.Predicate;
 
 /**
  * The OAP under recording: its gRPC channel and its HTTP ports. Every kind of traffic has one of its own, which counts what
@@ -145,10 +146,18 @@ public final class Oap {
      * Sends a body a receiver has to accept.
      */
     public void send(final int port, final String path, final String contentType, final byte[] body) throws Exception {
+        send(port, path, contentType, body, answer -> true);
+    }
+
+    /**
+     * @param accepted whether the body of an answer with a 2xx status says so too
+     */
+    void send(final int port, final String path, final String contentType, final byte[] body,
+              final Predicate<String> accepted) throws Exception {
         calls.increment();
         final HttpResponse<String> response = send(HttpRequest.newBuilder(uri(port, path)).header("Content-Type", contentType)
                                                               .POST(HttpRequest.BodyPublishers.ofByteArray(body)));
-        if (response.statusCode() / 100 != 2) {
+        if (response.statusCode() / 100 != 2 || !accepted.test(response.body())) {
             throw new IOException(path + " as " + contentType + ": HTTP " + response.statusCode() + " " + response.body());
         }
         succeeded.increment();

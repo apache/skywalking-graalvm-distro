@@ -38,14 +38,12 @@ final class EnvoyMetrics implements Traffic {
     private static final int CALLED = 12;
 
     private static final List<String> COUNTERS = List.of("upstream_cx_total", "upstream_rq_total");
-    private static final List<String> GAUGES =
+    private static final List<String> LOADS =
         List.of("upstream_cx_active", "upstream_rq_active", "upstream_rq_pending_active");
     private static final List<String> OUTAGE_COUNTERS = List.of("lb_healthy_panic", "upstream_cx_none_healthy");
     private static final List<String> OTHER_COUNTERS = List.of(
         "membership_change", "update_attempt", "update_success", "upstream_cx_rx_bytes_total", "upstream_cx_tx_bytes_total",
         "upstream_rq_200", "upstream_rq_2xx", "upstream_rq_completed");
-    private static final List<String> OTHER_GAUGES =
-        List.of("circuit_breakers.default.cx_open", "membership_total", "upstream_cx_rx_bytes_buffered");
     private static final List<String> OTHER_HISTOGRAMS = List.of("upstream_cx_connect_ms", "upstream_rq_time");
 
     private final List<KeptStream<StreamMetricsMessage>> streams = new ArrayList<>();
@@ -131,11 +129,11 @@ final class EnvoyMetrics implements Traffic {
             if (everything) {
                 for (final String listener : List.of("0.0.0.0_15001", "0.0.0.0_15006", "0.0.0.0_15021")) {
                     counter("listener." + listener + ".downstream_cx_total", 3);
-                    gauge("listener." + listener + ".downstream_cx_active", 5);
+                    load("listener." + listener + ".downstream_cx_active", 5);
                     histogram("listener." + listener + ".downstream_cx_length_ms");
                 }
                 counter("http.inbound_0.0.0.0_8080.downstream_rq_2xx", 100);
-                gauge("http.inbound_0.0.0.0_8080.downstream_rq_active", 2);
+                load("http.inbound_0.0.0.0_8080.downstream_rq_active", 2);
                 histogram("http.inbound_0.0.0.0_8080.downstream_rq_time");
             }
         }
@@ -149,13 +147,15 @@ final class EnvoyMetrics implements Traffic {
             gauge(prefix + "membership_healthy", 2);
             if (called) {
                 COUNTERS.forEach(name -> counter(prefix + name, 40));
-                GAUGES.forEach(name -> gauge(prefix + name, 4));
+                LOADS.forEach(name -> load(prefix + name, 4));
                 if ((cluster.hashCode() + pod) % 20 == 0) {
                     OUTAGE_COUNTERS.forEach(name -> counter(prefix + name, 1));
                 }
             }
             if (everything) {
-                OTHER_GAUGES.forEach(name -> gauge(prefix + name, 2));
+                gauge(prefix + "circuit_breakers.default.cx_open", 0);
+                gauge(prefix + "membership_total", 2);
+                load(prefix + "upstream_cx_rx_bytes_buffered", 2);
                 if (called) {
                     OTHER_COUNTERS.forEach(name -> counter(prefix + name, 60));
                     OTHER_HISTOGRAMS.forEach(name -> histogram(prefix + name));
@@ -166,11 +166,11 @@ final class EnvoyMetrics implements Traffic {
         private void server() {
             gauge("server.concurrency", 2);
             gauge("server.live", 1);
-            gauge("server.memory_allocated", 21_000_000);
-            gauge("server.memory_heap_size", 34_000_000);
-            gauge("server.memory_physical_size", 52_000_000);
+            load("server.memory_allocated", 21_000_000);
+            load("server.memory_heap_size", 34_000_000);
+            load("server.memory_physical_size", 52_000_000);
             gauge("server.parent_connections", 0);
-            gauge("server.total_connections", 18);
+            load("server.total_connections", 18);
             gauge("server.uptime", flush * 5);
             if (pod % 20 == 0) {
                 counter("server.envoy_bug_failures", 1);
@@ -182,10 +182,16 @@ final class EnvoyMetrics implements Traffic {
                 Metrics.Counter.newBuilder().setValue((double) perFlush * flush)));
         }
 
-        private void gauge(final String name, final long around) {
-            // What is in flight is often none
+        private void gauge(final String name, final long value) {
             add(name, Metrics.MetricType.GAUGE, Metrics.Metric.newBuilder().setGauge(
-                Metrics.Gauge.newBuilder().setValue(around < 10 ? around * (flush % 3) : around + flush % 7)));
+                Metrics.Gauge.newBuilder().setValue(value)));
+        }
+
+        /**
+         * A gauge that goes up and down with the traffic. What is in flight is often none.
+         */
+        private void load(final String name, final long around) {
+            gauge(name, around < 10 ? around * (flush % 3) : around + flush % 7);
         }
 
         /**
