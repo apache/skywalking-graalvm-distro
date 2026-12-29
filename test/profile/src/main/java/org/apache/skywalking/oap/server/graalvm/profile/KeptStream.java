@@ -50,22 +50,17 @@ public final class KeptStream<M> {
     }
 
     /**
-     * To be asked before each {@link #send}, as only the first message of a stream names its sender.
-     *
-     * @return whether the next message is the first of a stream
+     * @param message builds the message, given whether it is the first of a stream, as only that one names its sender
      */
-    public boolean isNew() {
+    public void send(final Function<Boolean, M> message) {
         if (stream != null && (sent == messages || failed.get())) {
             finish();
         }
-        return stream == null;
-    }
-
-    public void send(final M message) {
-        if (stream == null) {
+        final boolean first = stream == null;
+        if (first) {
             open();
         }
-        stream.onNext(message);
+        stream.onNext(message.apply(first));
         sent++;
     }
 

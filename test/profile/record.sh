@@ -298,7 +298,8 @@ load() {
 # Runs each case, but stops and reads its OAPs before the cleanup
 e2e_cases() {
     local dir=$1 case reason run started oaps number=0
-    export SW_AGENT_JDK_VERSION=${SW_AGENT_JDK_VERSION:-17}
+    # Not beyond these cases: it would replace the version an E2E_SETUP names in its own file
+    local -x SW_AGENT_JDK_VERSION=${SW_AGENT_JDK_VERSION:-17}
     while read -r case reason <&3 || [ -n "$case" ]; do
         [[ -n $case && $case != \#* ]] || continue
         run=$(basename "$dir")-$(basename "$case")

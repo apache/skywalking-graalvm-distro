@@ -72,11 +72,9 @@ final class EnvoyMetrics implements Traffic {
         for (int i = 0; i < SIDECARS_PER_ROUND; i++) {
             final int pod = (round * SIDECARS_PER_ROUND + i) % SIDECARS;
             final StreamMetricsMessage.Builder message = StreamMetricsMessage.newBuilder();
-            if (streams.get(pod).isNew()) {
-                message.setIdentifier(StreamMetricsMessage.Identifier.newBuilder().setNode(AccessLogs.node(pod)));
-            }
             new Statistics(message, pod, 1 + round * SIDECARS_PER_ROUND / SIDECARS).all();
-            streams.get(pod).send(message.build());
+            streams.get(pod).send(first -> (first ? message.setIdentifier(
+                StreamMetricsMessage.Identifier.newBuilder().setNode(AccessLogs.node(pod))) : message).build());
             sent += message.getEnvoyMetricsCount();
         }
         return sent;

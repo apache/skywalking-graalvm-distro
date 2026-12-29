@@ -420,10 +420,6 @@ final class MetricSamples implements Traffic {
             node.putFields("NAME", string(service + "-0")).putFields("NAMESPACE", string("default"))
                 .putFields("WORKLOAD_NAME", string(service));
             final StreamMetricsMessage.Builder message = StreamMetricsMessage.newBuilder();
-            if (envoys.get(entity).isNew()) {
-                message.setIdentifier(StreamMetricsMessage.Identifier.newBuilder().setNode(
-                    Node.newBuilder().setId(service).setMetadata(node)));
-            }
             sample.metrics.forEach((name, points) -> points.forEach(point -> {
                 // The receiver makes metrics_name out of the names Envoy gives its cluster and listener metrics
                 final String wireName = point.labels.getOrDefault("metrics_name", name);
@@ -437,7 +433,8 @@ final class MetricSamples implements Traffic {
                 message.addEnvoyMetrics(Metrics.MetricFamily.newBuilder().setName(wireName)
                                                             .setType(Metrics.MetricType.GAUGE).addMetric(metric));
             }));
-            envoys.get(entity).send(message.build());
+            envoys.get(entity).send(first -> (first ? message.setIdentifier(StreamMetricsMessage.Identifier.newBuilder().setNode(
+                Node.newBuilder().setId(service).setMetadata(node))) : message).build());
         }
     }
 

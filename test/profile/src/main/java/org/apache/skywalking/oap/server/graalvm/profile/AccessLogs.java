@@ -86,12 +86,6 @@ final class AccessLogs implements Traffic {
             final boolean tcp = self % 10 == 9 && (!gateway || self == 9);
             // One sidecar in twenty logs through a Satellite, which has one stream for all and names the node in each message
             final boolean throughSatellite = self % 20 == 1;
-            final KeptStream<StreamAccessLogsMessage> stream = throughSatellite ? satellite : streams.get(self);
-            if (stream.isNew() || throughSatellite) {
-                message.setIdentifier(StreamAccessLogsMessage.Identifier.newBuilder()
-                    .setLogName(tcp ? "tcp_envoy_accesslog" : "http_envoy_accesslog")
-                    .setNode(node(self)));
-            }
             for (int entry = 0; entry < BATCH; entry++) {
                 final int other = (self + 1 + random.nextInt(3) * PODS * 5 + PODS) % (SERVICES * PODS);
                 final boolean client = gateway || entry % 2 == 0;
@@ -104,7 +98,11 @@ final class AccessLogs implements Traffic {
                     message.getHttpLogsBuilder().addLogEntry(http(self, other, client, gateway));
                 }
             }
-            stream.send(message.build());
+            (throughSatellite ? satellite : streams.get(self)).send(first -> (first || throughSatellite
+                ? message.setIdentifier(StreamAccessLogsMessage.Identifier.newBuilder()
+                    .setLogName(tcp ? "tcp_envoy_accesslog" : "http_envoy_accesslog")
+                    .setNode(node(self)))
+                : message).build());
         }
         return SIDECARS_PER_ROUND * BATCH;
     }
