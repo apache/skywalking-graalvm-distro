@@ -57,6 +57,7 @@ docker run -d \
   -e SW_STORAGE_BANYANDB_TARGETS=<banyandb-host>:17912 \
   -e SW_CLUSTER=standalone \
   -e SW_CONFIGURATION=none \
+  -e JAVA_OPTS=-Xmx2g \
   ghcr.io/apache/skywalking-graalvm-distro:latest
 ```
 
@@ -70,6 +71,7 @@ docker run -d \
   -e SW_STORAGE_ES_CLUSTER_NODES=<elasticsearch-host>:9200 \
   -e SW_CLUSTER=standalone \
   -e SW_CONFIGURATION=none \
+  -e JAVA_OPTS=-Xmx2g \
   ghcr.io/apache/skywalking-graalvm-distro:latest
 ```
 

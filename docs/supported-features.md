@@ -166,7 +166,7 @@ distribution if you need hot-update.
 |--------|----------|-------------|
 | Runtime | JVM (JDK 11+) | GraalVM native image |
 | Startup | Compiles DSL rules at boot (~30s) | Pre-compiled at build time (instant) |
-| Binary | ~200MB+ of JARs + JVM | ~203MB self-contained binary |
+| Binary | ~200MB+ of JARs + JVM | ~265MB self-contained binary |
 | Storage | ES, BanyanDB, H2, MySQL, PG, ... | BanyanDB, ES / OpenSearch |
 | Cluster | ZK, K8s, Consul, Etcd, Nacos | Standalone, K8s |
 | Config | All dynamic config providers | K8s ConfigMap or none |

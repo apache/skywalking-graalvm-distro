@@ -74,8 +74,9 @@ The order matters, as what the traffic forgets is a slow path in the image:
 4. only then build an optimized image, or publish the profile
 
 **Record with the garbage collector the image ships with.** The collector is compiled into the image, so the profile of an
-image with another one knows nothing of its code, the write barriers and allocation paths that every method runs. An
-argument such as `--gc` has to be the same for `make native-image-instrumented` and `make native-image`.
+image with another one knows nothing of its code, the write barriers and allocation paths that every method runs.
+`make native-image-instrumented` and `make native-image` both take G1; where you set `G1_REGION_SIZE=`, for the Serial
+collector, set it for both. One profile serves the `-large-heap` image too.
 
 ```bash
 make native-image-instrumented     # an image that counts what it runs; never one to ship
@@ -406,6 +407,10 @@ profile: pushing the same one again is fine, another one under it is refused. So
 changes, or without the commit it was recorded from, unless `ALLOW_DIRTY=1` says that you want it.
 `registry.sh check <directory>` tells beforehand. `PROFILE_SOURCE=<repository URL>` links the package to its
 repository on GHCR. `localhost:<port>` is spoken to over plain HTTP, to try it out.
+
+On GHCR, a package that a login creates is private, also in a public repository, and only its admin can make it public, on the
+website. One that a workflow creates with its `GITHUB_TOKEN` has the visibility of the repository: let a workflow push the first
+profile, and push the later ones from your machine.
 
 ### The Skill
 

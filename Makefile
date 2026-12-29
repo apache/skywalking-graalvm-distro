@@ -21,18 +21,22 @@ GRAALVM_VERSION ?= 25.6
 # The Linux builder of native-image-macos; `25i6` is the GraalVM Community 25.6 innovation release.
 GRAALVM_IMAGE ?= ghcr.io/graalvm/native-image-community:25i6
 
-# The newest sdkman GraalVM $(GRAALVM_VERSION), Oracle before Community, then a GraalVM JAVA_HOME, then the
-# newest sdkman GraalVM 25. `make GRAAL_HOME=<dir>` overrides the pick.
+# The newest sdkman GraalVM $(GRAALVM_VERSION), Oracle before Community, then a GraalVM JAVA_HOME or GRAALVM_HOME, then
+# the newest sdkman GraalVM 25. `make GRAAL_HOME=<dir>` overrides the pick.
 SDKMAN_JAVA := $(HOME)/.sdkman/candidates/java
 GRAAL_HOME := $(shell \
 	for p in '$(GRAALVM_VERSION).*-graal' '$(GRAALVM_VERSION).*-graalce'; do \
 		d=$$(ls -d $(SDKMAN_JAVA)/$$p 2>/dev/null | sort -V | tail -1); \
 		if [ -n "$$d" ]; then echo "$$d"; exit 0; fi; \
 	done; \
-	if echo "$$JAVA_HOME" | grep -qi graal; then echo "$$JAVA_HOME"; exit 0; fi; \
+	for d in "$$JAVA_HOME" "$$GRAALVM_HOME"; do \
+		if grep -qs '^GRAALVM_VERSION=' "$$d/release"; then echo "$$d"; exit 0; fi; \
+	done; \
 	ls -d $(SDKMAN_JAVA)/*graal* 2>/dev/null | grep 25 | sort -V | tail -1)
 ifneq ($(GRAAL_HOME),)
   export JAVA_HOME := $(GRAAL_HOME)
+  # Where the native-image plugin looks first
+  export GRAALVM_HOME := $(GRAAL_HOME)
   GRAAL_HOME_VERSION := $(shell sed -n 's/^GRAALVM_VERSION="\(.*\)"/\1/p' "$(GRAAL_HOME)/release" 2>/dev/null)
   ifeq ($(filter $(GRAALVM_VERSION).%,$(GRAAL_HOME_VERSION)),)
     $(warning GraalVM at $(GRAAL_HOME) is $(or $(GRAAL_HOME_VERSION),of unknown version), not $(GRAALVM_VERSION). Install GraalVM $(GRAALVM_VERSION), e.g. through sdkman (`sdk list java`).)
@@ -73,8 +77,26 @@ else
   M2_MOUNT := "$(HOME)/.m2":/root/.m2
 endif
 
-# The name docker-native gives its image, without a tag; docker-native-instrumented adds `:instrumented`
+# The name docker-native gives its image, without a tag: that is `:latest`, or `:latest-large-heap` when the binary was built
+# with LARGE_HEAP=true. docker-native-instrumented adds `:instrumented`
 DOCKER_IMAGE ?= skywalking-oap-native
+
+# The native image has the G1 collector, with regions of a size fixed in the image. LARGE_HEAP=true makes the image for
+# heaps above 32 GB: larger regions, uncompressed references, and `-large-heap` on the docker tag. An empty
+# G1_REGION_SIZE leaves the image with the Serial collector, the only one of GraalVM Community, native-image-macos's too.
+LARGE_HEAP ?=
+ifneq ($(filter-out true,$(LARGE_HEAP)),)
+  $(error LARGE_HEAP is true or empty: "$(LARGE_HEAP)")
+endif
+HAS_G1 := $(if $(filter native-image-macos,$(MAKECMDGOALS)),,$(shell grep -s '^IMPLEMENTOR="Oracle Corporation"' "$(GRAAL_HOME)/release"))
+G1_REGION_SIZE ?= $(if $(HAS_G1),$(if $(LARGE_HEAP),32m,16m))
+ifneq ($(strip $(G1_REGION_SIZE)),)
+  # Also of the image that records a profile: it knows the code of its own collector only
+  GC_MVN_ARGS := -Dg1.region.size=$(strip $(G1_REGION_SIZE)) $(if $(LARGE_HEAP),-Dlarge.heap)
+endif
+ifneq ($(or $(if $(HAS_G1),,$(GC_MVN_ARGS)),$(if $(GC_MVN_ARGS),,$(LARGE_HEAP))),)
+  $(error LARGE_HEAP and G1_REGION_SIZE need G1, which only Oracle GraalVM has, and native-image-macos builds without)
+endif
 
 # Recorded profiles (.iprof, comma separated) the native image is optimized with; unset, the image is built without.
 # Oracle GraalVM only (docs/native-profile.md). `make fetch-profile` gets the published one, PROFILE_TAG=<timestamp> an
@@ -84,6 +106,9 @@ PROFILE_TAG ?= latest
 FETCHED_PROFILE := test/profile/target/fetched/oap.iprof
 # What the last native image was built with, for the docker image's label
 BUILT_PROFILE := oap-graalvm-native/target/native-profile.txt
+# And for its tag: the suffix of the image for large heaps, or nothing
+BUILT_SUFFIX := oap-graalvm-native/target/image-suffix.txt
+BUILT_IMAGE := $(DOCKER_IMAGE):latest$$(cat $(BUILT_SUFFIX) 2>/dev/null)
 # What the last instrumented binary was built from, for the docker image's labels; every build cleans it away
 INSTRUMENTED_FROM := oap-graalvm-native/target/instrumented-from.properties
 PROFILE_LABEL := org.apache.skywalking.compiling-policy
@@ -194,8 +219,9 @@ verify-rules:
 
 # Build native image (requires GraalVM JDK)
 native-image: compile
-	$(MVN) package -pl oap-graalvm-native -Pnative -DskipTests $(HOST_MVN_ARGS) $(NATIVE_MVN_ARGS)
+	$(MVN) package -pl oap-graalvm-native -Pnative -DskipTests $(HOST_MVN_ARGS) $(GC_MVN_ARGS) $(NATIVE_MVN_ARGS)
 	@$(if $(PGO_PROFILES),test/profile/registry.sh names $(PGO_PROFILES),echo none) > $(BUILT_PROFILE)
+	@echo "$(if $(LARGE_HEAP),-large-heap)" > $(BUILT_SUFFIX)
 	@echo "native profile: $$(cat $(BUILT_PROFILE))"
 
 # The image that records a profile: slower, and it writes default.iprof when it stops (or where
@@ -204,7 +230,7 @@ native-image-instrumented: compile
 	@mkdir -p $(dir $(INSTRUMENTED_FROM)) && \
 		commit=$$(git rev-parse HEAD)$$([ -z "$$(git status --porcelain)" ] || echo -dirty) && submodule=$$(git -C skywalking rev-parse HEAD) && \
 		printf 'commit=%s\nsubmodule=%s\ngraalvm=%s\n' "$$commit" "$$submodule" "$(GRAAL_HOME_VERSION)" > $(INSTRUMENTED_FROM).new
-	$(MVN) package -pl oap-graalvm-native -Pnative,pgo-instrument -DskipTests $(HOST_MVN_ARGS)
+	$(MVN) package -pl oap-graalvm-native -Pnative,pgo-instrument -DskipTests $(HOST_MVN_ARGS) $(GC_MVN_ARGS)
 	@mv $(INSTRUMENTED_FROM).new $(INSTRUMENTED_FROM)
 	@echo instrumented > $(BUILT_PROFILE)
 
@@ -218,7 +244,7 @@ docker-native-instrumented:
 
 # Fetch the published profile and print the timestamp and digest it is
 fetch-profile:
-	test/profile/registry.sh pull $(dir $(FETCHED_PROFILE)) $(PROFILE_TAG)
+	test/profile/registry.sh pull $(dir $(FETCHED_PROFILE)) '$(PROFILE_TAG)'
 	@echo "build with it: make native-image PGO_PROFILE=$(FETCHED_PROFILE)"
 
 # Record a profile with the instrumented image, a run for each scenario and storage. The result is
@@ -231,7 +257,7 @@ record-profile:
 
 # Run the same traffic against an image, by default the one docker-native made, to see that it answers
 check-native-image:
-	OAP_IMAGE="$${OAP_IMAGE:-$(DOCKER_IMAGE):latest}" $(RECORD) check
+	OAP_IMAGE="$${OAP_IMAGE:-$(BUILT_IMAGE)}" $(RECORD) check
 
 # What the profiles in PGO_PROFILE, or else the last recording, cover of the last build (or the jars in the directory
 # LIBS) and of EXTENSION_JARS, and of the calls in the profile OTHER_LOAD, of a load that was not recorded
@@ -281,7 +307,7 @@ docker-native:
 	dist=$$(ls oap-graalvm-native/target/oap-graalvm-native-*-native-dist.tar.gz) && docker build -f docker/Dockerfile.native \
 		--build-arg DIST=$$dist \
 		--label $(PROFILE_LABEL)="$$(cat $(BUILT_PROFILE) 2>/dev/null || echo none)" \
-		-t $(DOCKER_IMAGE) .
+		-t $(BUILT_IMAGE) .
 
 # Build distro and boot OAP with BanyanDB
 boot: build-distro docker-up

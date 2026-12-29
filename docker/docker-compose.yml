@@ -27,7 +27,7 @@ services:
       retries: 120
 
   oap:
-    image: skywalking-oap-native:latest
+    image: "${OAP_IMAGE:-skywalking-oap-native:latest}"
     ports:
       - "12800:12800"
       - "11800:11800"
@@ -35,6 +35,7 @@ services:
       SW_STORAGE_BANYANDB_TARGETS: banyandb:17912
       SW_CLUSTER: standalone
       SW_CONFIGURATION: none
+      JAVA_OPTS: "${OAP_JAVA_OPTS:--Xmx2g}"
     depends_on:
       banyandb:
         condition: service_healthy

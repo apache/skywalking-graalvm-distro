@@ -32,6 +32,10 @@ on:
         description: 'Version label for release artifacts (e.g. 1.0.0-rc1). Leave empty for CI-only build.'
         required: false
         default: ''
+      profile:
+        description: 'Timestamp of the recorded profile to build with (leave empty for the latest one)'
+        required: false
+        default: ''
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -109,6 +113,20 @@ jobs:
       - name: Install SkyWalking submodule to Maven cache
         if: steps.cache.outputs.cache-hit != 'true'
         run: make init-skywalking
+
+      # Once for all native builds of the run, as `latest` may move between them
+      - name: Fetch the recorded profile
+        env:
+          PROFILE_TAG: ${{ github.event.inputs.profile || 'latest' }}
+        run: test/profile/registry.sh pull test/profile/target/fetched "$PROFILE_TAG"
+
+      - name: Upload the recorded profile
+        uses: actions/upload-artifact@v7
+        with:
+          name: recorded-profile
+          path: test/profile/target/fetched/
+          if-no-files-found: error
+          retention-days: 1
 
   # ── CI: compile, javadoc, test, distro ──
   ci:
@@ -229,14 +247,16 @@ jobs:
           name: e2e-logs-rules-overlay
           path: "${{ env.SW_INFRA_E2E_LOG_DIR }}"
 
-  # ── Native image build for Linux (per architecture) ──
+  # ── Native image build for Linux (per architecture, and the image for large heaps where images are published) ──
   build-native-linux:
-    name: Native Linux ${{ matrix.arch }}
+    name: Native Linux ${{ matrix.arch }}${{ matrix.image == 'large-heap' && ' large heap' || '' }}
     runs-on: ${{ matrix.runner }}
     needs: init-skywalking
     timeout-minutes: 60
     strategy:
       matrix:
+        arch: [amd64, arm64]
+        image: ${{ fromJSON(github.event_name == 'pull_request' && '["default"]' || '["default", "large-heap"]') }}
         include:
           - arch: amd64
             runner: ubuntu-24.04
@@ -267,8 +287,16 @@ jobs:
           path: ~/.m2/repository
           key: ${{ needs.init-skywalking.outputs.cache-key }}
 
+      - name: Download the recorded profile
+        uses: actions/download-artifact@v8
+        with:
+          name: recorded-profile
+          path: test/profile/target/fetched
+
       - name: Build native image
-        run: make native-image
+        run: |
+          make native-image PGO_PROFILE=test/profile/target/fetched/oap.iprof \
+            LARGE_HEAP=${{ matrix.image == 'large-heap' && 'true' || '' }}
 
       # No other test tells: TLS works without them, but encrypts in Java code. AES-GCM needs both, AES and the carry-less multiply
       - name: Check that the binary has the CPU's AES-GCM instructions
@@ -279,7 +307,19 @@ jobs:
 
       - name: Locate distro tarball
         id: dist
-        run: echo "path=$(ls oap-graalvm-native/target/oap-graalvm-native-*-native-dist.tar.gz)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "path=$(ls oap-graalvm-native/target/oap-graalvm-native-*-native-dist.tar.gz)" >> "$GITHUB_OUTPUT"
+          echo "profile=$(cat oap-graalvm-native/target/native-profile.txt)" >> "$GITHUB_OUTPUT"
+
+      # No e2e case runs on this image
+      - name: Boot the large heap image
+        if: matrix.image == 'large-heap'
+        run: |
+          make docker-native
+          export OAP_IMAGE=skywalking-oap-native:latest-large-heap
+          docker compose -f docker/docker-compose.yml up --detach --wait --wait-timeout 300 ||
+            { docker compose -f docker/docker-compose.yml logs oap; exit 1; }
+          docker compose -f docker/docker-compose.yml down
 
       - name: Set up Docker Buildx
         if: github.event_name != 'pull_request'
@@ -310,6 +350,7 @@ jobs:
           platforms: ${{ matrix.platform }}
           build-args: |
             DIST=${{ steps.dist.outputs.path }}
+          labels: org.apache.skywalking.compiling-policy=${{ steps.dist.outputs.profile }}
           outputs: type=image,name=${{ env.GHCR_IMAGE }},push-by-digest=true,name-canonical=true,push=true
 
       - name: Build and push by digest (Docker Hub, release only)
@@ -322,6 +363,7 @@ jobs:
           platforms: ${{ matrix.platform }}
           build-args: |
             DIST=${{ steps.dist.outputs.path }}
+          labels: org.apache.skywalking.compiling-policy=${{ steps.dist.outputs.profile }}
           outputs: type=image,name=${{ env.DOCKERHUB_IMAGE }},push-by-digest=true,name-canonical=true,push=true
 
       - name: Export digests
@@ -341,7 +383,7 @@ jobs:
         run: |
           VERSION="${{ needs.init-skywalking.outputs.version }}"
           SRC=$(ls oap-graalvm-native/target/oap-graalvm-native-*-native-dist.tar.gz)
-          DEST="oap-graalvm-native/target/apache-skywalking-graalvm-distro-${VERSION}-linux-${{ matrix.arch }}.tar.gz"
+          DEST="oap-graalvm-native/target/apache-skywalking-graalvm-distro-${VERSION}-linux-${{ matrix.arch }}${{ matrix.image == 'large-heap' && '-large-heap' || '' }}.tar.gz"
           cp "${SRC}" "${DEST}"
           echo "path=${DEST}" >> "$GITHUB_OUTPUT"
 
@@ -349,7 +391,7 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7
         with:
-          name: digests-${{ matrix.arch }}
+          name: digests-${{ matrix.image }}-${{ matrix.arch }}
           path: /tmp/digests/
           if-no-files-found: error
           retention-days: 1
@@ -358,21 +400,19 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7
         with:
-          name: native-tarball-linux-${{ matrix.arch }}
+          name: native-tarball-linux-${{ matrix.image }}-${{ matrix.arch }}
           path: ${{ steps.rename.outputs.path }}
           if-no-files-found: error
           retention-days: 1
 
       - name: Save Docker image for e2e (amd64 only)
-        if: matrix.arch == 'amd64'
+        if: matrix.arch == 'amd64' && matrix.image == 'default'
         run: |
-          docker build -f docker/Dockerfile.native \
-            --build-arg DIST=${{ steps.dist.outputs.path }} \
-            -t skywalking-oap-native:latest .
+          make docker-native
           docker save skywalking-oap-native:latest -o /tmp/skywalking-oap-native.tar
 
       - name: Upload Docker image artifact (amd64 only)
-        if: matrix.arch == 'amd64'
+        if: matrix.arch == 'amd64' && matrix.image == 'default'
         uses: actions/upload-artifact@v7
         with:
           name: skywalking-oap-native-image
@@ -604,10 +644,17 @@ jobs:
 
   # ── Merge per-arch images into multi-arch manifest ──
   docker-manifest:
-    name: Docker Manifest
+    name: Docker Manifest ${{ matrix.image }}
     runs-on: ubuntu-24.04
     needs: [init-skywalking, build-native-linux]
     if: github.event_name != 'pull_request'
+    strategy:
+      matrix:
+        include:
+          - image: default
+            suffix: ''
+          - image: large-heap
+            suffix: '-large-heap'
     permissions:
       contents: read
       packages: write
@@ -616,7 +663,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           path: /tmp/digests
-          pattern: digests-*
+          pattern: digests-${{ matrix.image }}-*
           merge-multiple: true
 
       - name: Set up Docker Buildx
@@ -642,9 +689,10 @@ jobs:
           VERSION="${{ needs.init-skywalking.outputs.version }}"
           COMMIT_SHA="${{ needs.init-skywalking.outputs.commit-sha }}"
           IS_RELEASE="${{ needs.init-skywalking.outputs.is-release }}"
-          TAGS="-t ${{ env.GHCR_IMAGE }}:${COMMIT_SHA}"
+          SUFFIX="${{ matrix.suffix }}"
+          TAGS="-t ${{ env.GHCR_IMAGE }}:${COMMIT_SHA}${SUFFIX}"
           if [[ "${IS_RELEASE}" == "true" ]]; then
-            TAGS="${TAGS} -t ${{ env.GHCR_IMAGE }}:${VERSION} -t ${{ env.GHCR_IMAGE }}:latest"
+            TAGS="${TAGS} -t ${{ env.GHCR_IMAGE }}:${VERSION}${SUFFIX} -t ${{ env.GHCR_IMAGE }}:latest${SUFFIX}"
           fi
           docker buildx imagetools create \
             ${TAGS} \
@@ -656,8 +704,8 @@ jobs:
         run: |
           VERSION="${{ needs.init-skywalking.outputs.version }}"
           docker buildx imagetools create \
-            -t ${{ env.DOCKERHUB_IMAGE }}:${VERSION} \
-            -t ${{ env.DOCKERHUB_IMAGE }}:latest \
+            -t ${{ env.DOCKERHUB_IMAGE }}:${VERSION}${{ matrix.suffix }} \
+            -t ${{ env.DOCKERHUB_IMAGE }}:latest${{ matrix.suffix }} \
             $(printf '${{ env.DOCKERHUB_IMAGE }}@sha256:%s ' *)
 
   # ── Upload tarballs to GitHub Release (release builds only) ──
@@ -676,6 +724,12 @@ jobs:
           submodules: true
           fetch-depth: 0
 
+      - name: Download the recorded profile
+        uses: actions/download-artifact@v8
+        with:
+          name: recorded-profile
+          path: /tmp/recorded-profile
+
       - name: Generate version metadata
         run: |
           VERSION="${{ needs.init-skywalking.outputs.version }}"
@@ -685,6 +739,7 @@ jobs:
           Version: ${VERSION}
           SkyWalking-Commit: ${SW_COMMIT}
           SkyWalking-Tag: ${SW_TAG}
+          Recorded-Profile: $(sed -n 's/^timestamp=//p' /tmp/recorded-profile/oap.iprof.properties)
           Build-Time: $(date -u +%Y-%m-%dT%H:%M:%SZ)
           EOF
 

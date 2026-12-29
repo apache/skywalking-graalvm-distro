@@ -126,7 +126,7 @@ The `oap-native/` directory contains:
 
 ```
 oap-native/
-├── oap-server          # ~203MB native binary
+├── oap-server          # ~265MB native binary
 ├── config/             # application.yml, alarm-settings.yml, log4j2.xml (console-only), etc.
 └── compiled-rules/     # the rule files the image was compiled from (not read at runtime)
 ```
@@ -139,9 +139,25 @@ from ARMv8.1 with AES and PMULL. A virtual machine may hide some of them. `make 
 MVN_ARGS=-Dnative.march=<type>` compiles it for others; `native-image -march=list` prints the types. For a type without the
 AES instructions, it encrypts AES-GCM in Java code: 47 MB/s of an amd64 core instead of 3,175, in 16 KB records.
 
-With Oracle GraalVM, the image can be optimized with a profile recorded under a typical load
-(`make fetch-profile`, then `make native-image PGO_PROFILE=<file>`); see
-[Building with a Recorded Profile](native-profile.md).
+The published images are built with Oracle GraalVM and two options. A build replaces the binary of the last one, so
+package each before the next:
+
+```bash
+make fetch-profile                                                                  # the newest recorded profile
+make native-image PGO_PROFILE=test/profile/target/fetched/oap.iprof                 # the default image
+make docker-native
+make native-image PGO_PROFILE=test/profile/target/fetched/oap.iprof LARGE_HEAP=true # the one for heaps above 32 GB
+make docker-native
+```
+
+- `PGO_PROFILE` optimizes the image with a profile recorded under a typical load, see
+  [Building with a Recorded Profile](native-profile.md).
+- `LARGE_HEAP=true` makes the image for a [heap above 32 GB](docker-image.md#heap-size); `make docker-native`
+  then tags it `latest-large-heap`, which `OAP_IMAGE=skywalking-oap-native:latest-large-heap` names for Docker Compose.
+
+The collector is G1. `G1_REGION_SIZE=<size>` changes the size of its regions, 16 MB or 32 MB with `LARGE_HEAP=true`.
+GraalVM Community has no G1 and no recorded profiles: with it, and with an empty `G1_REGION_SIZE=`, the image has the
+Serial collector.
 
 ### Cross-Compiling for Linux on macOS
 
@@ -152,7 +168,7 @@ make native-image-macos
 ```
 
 This runs the `native-image` step inside a `ghcr.io/graalvm/native-image-community:25i6`
-container (GraalVM Community 25.6; `make GRAALVM_IMAGE=<image>` picks another), producing a Linux binary while reusing your host's Maven cache and compiled classes.
+container (GraalVM Community 25.6; `make GRAALVM_IMAGE=<image>` picks another), producing a Linux binary while reusing your host's Maven cache and compiled classes. It has the Serial collector: use it to try a change, not to measure one.
 
 ### Step 5: Package as Docker Image
 

@@ -9,12 +9,14 @@ The release manager needs the following tools installed locally:
 
 | Tool | Purpose | Install |
 |------|---------|---------|
-| GraalVM 25.6 | Build macOS native binary | [sdkman](https://sdkman.io/): `sdk install java 25.6.5.1-graal` |
+| Oracle GraalVM 25.6 | Build macOS native binary | [sdkman](https://sdkman.io/): `sdk install java 25.6.5.1-graal` |
 | GPG | Sign release artifacts | `brew install gnupg` |
 | git | Version control | `brew install git` |
 | gh | GitHub CLI (download CI artifacts, create PRs) | `brew install gh` |
 | svn | Upload to Apache dist/dev | `brew install svn` |
 | curl | Check archive.apache.org before removing an old release | Built-in on macOS |
+| zstd | Unpack the recorded profile the macOS binary is built with | `brew install zstd` |
+| python3 | The same | Xcode Command Line Tools |
 | make | Build orchestration | Xcode Command Line Tools |
 | shasum | SHA-512 checksums | Built-in on macOS |
 
@@ -103,7 +105,8 @@ Pushing the `v*` tag triggers the CI workflow (`.github/workflows/ci.yml`) in re
 The CI automatically:
 
 1. Builds Linux native binaries on both `amd64` and `arm64` runners
-2. Pushes Docker images to GHCR and Docker Hub with version and `latest` tags
+2. Pushes Docker images to GHCR and Docker Hub with version and `latest` tags, and the ones for large heaps with
+   `{version}-large-heap` and `latest-large-heap`
 3. Creates a GitHub Release page with Linux tarballs and SHA-512 checksums
 
 **Wait for CI to complete** before proceeding. Monitor at:
@@ -112,6 +115,8 @@ The CI automatically:
 The GitHub Release page will have:
 - `apache-skywalking-graalvm-distro-{version}-linux-amd64.tar.gz` + `.sha512`
 - `apache-skywalking-graalvm-distro-{version}-linux-arm64.tar.gz` + `.sha512`
+- the same two with `-large-heap` before `.tar.gz`
+- `apache-skywalking-graalvm-distro-{version}-version.txt`, which names the recorded profile the binaries were built with
 
 ### Step 3: Release Packaging
 
@@ -127,10 +132,10 @@ The script performs these steps in order:
 |------|------|-------|
 | Pre-flight | Verify GPG key, git tag, GitHub Release, and the tag's `changes/changes.md` section exist | Aborts early if anything is missing |
 | Source tarball | Clone from tag, strip `.git`/binaries, create `*-src.tar.gz` | Clean clone from GitHub, not local tree; aborts if the GitHub tag is not the local one |
-| macOS build | `make init-skywalking`, then `make native-image`, in a copy of the tag clone | Requires GraalVM JDK 25 on macOS. Builds the tag's code and upstream submodule, as the CI release build does, not your checkout's; it reinstalls the tag's upstream artifacts in `~/.m2` |
+| macOS build | `make fetch-profile`, `make init-skywalking` and `make native-image`, in a copy of the tag clone | Requires Oracle GraalVM 25.6 on macOS, and takes the profile of the Linux binaries, which the release's `version.txt` names. Builds the tag's code and upstream submodule, as the CI release build does, not your checkout's; it reinstalls the tag's upstream artifacts in `~/.m2` |
 | Upload macOS | Push darwin-arm64 tarball to GitHub Release | Via `gh release upload` |
-| Download Linux | Pull linux-amd64/arm64 tarballs from GitHub Release | Verifies SHA-512 checksums |
-| GPG sign | Sign all 4 tarballs, generate SHA-512 | Uses `@apache.org` GPG key |
+| Download Linux | Pull linux-amd64/arm64 tarballs, and their large-heap ones, from GitHub Release | Verifies SHA-512 checksums |
+| GPG sign | Sign all 6 tarballs, generate SHA-512 | Uses `@apache.org` GPG key |
 | SVN upload | Upload all artifacts to Apache dist/dev | Asks for Apache LDAP credentials |
 | Vote email | Generate `[VOTE]` email template | Saved to `release-package/dist/vote-email.txt` |
 
@@ -142,6 +147,7 @@ After completion, `release/release-package/dist/` contains:
 apache-skywalking-graalvm-distro-0.1.0-src.tar.gz{,.asc,.sha512}
 apache-skywalking-graalvm-distro-0.1.0-linux-amd64.tar.gz{,.asc,.sha512}
 apache-skywalking-graalvm-distro-0.1.0-linux-arm64.tar.gz{,.asc,.sha512}
+apache-skywalking-graalvm-distro-0.1.0-linux-{amd64,arm64}-large-heap.tar.gz{,.asc,.sha512}
 apache-skywalking-graalvm-distro-0.1.0-darwin-arm64.tar.gz{,.asc,.sha512}
 vote-email.txt
 ```
@@ -198,7 +204,7 @@ the release to.
 
 | File | Change |
 |------|--------|
-| `data/projects.yml` | In the project with `repo: skywalking-graalvm-distro` only. Insert the release at the top of `releases`: `version: v{version}`, `latest: true`; `docs` with `link: /docs/skywalking-graalvm-distro/v{version}/readme/`, `commitId` the tag commit `post-vote.sh` prints, and `label: {version} (SkyWalking {upstream})`; the four `downloads` (source, Linux AMD64, Linux ARM64, MacOS ARM) through `https://www.apache.org/dyn/closer.cgi/`, with `.asc` and `.sha512` on `https://downloads.apache.org/`; `label: {version} ({upstream})` and `date`. Set the previous release to `latest: false` and move its download, `.asc` and `.sha512` links to `https://archive.apache.org/dist/` once archive.apache.org serves them, keeping its `docs` pin; until then keep its `downloads.apache.org` links (`post-vote.sh` names any older release in dist/release that is not archived yet). |
+| `data/projects.yml` | In the project with `repo: skywalking-graalvm-distro` only. Insert the release at the top of `releases`: `version: v{version}`, `latest: true`; `docs` with `link: /docs/skywalking-graalvm-distro/v{version}/readme/`, `commitId` the tag commit `post-vote.sh` prints, and `label: {version} (SkyWalking {upstream})`; the six `downloads` (source, Linux AMD64, Linux ARM64, these two for large heaps, MacOS ARM) through `https://www.apache.org/dyn/closer.cgi/`, with `.asc` and `.sha512` on `https://downloads.apache.org/`; `label: {version} ({upstream})` and `date`. Set the previous release to `latest: false` and move its download, `.asc` and `.sha512` links to `https://archive.apache.org/dist/` once archive.apache.org serves them, keeping its `docs` pin; until then keep its `downloads.apache.org` links (`post-vote.sh` names any older release in dist/release that is not archived yet). |
 | `content/events/release-apache-skywalking-graalvm-distro-{version, dots as dashes}/index.md` | The release post, e.g. `release-apache-skywalking-graalvm-distro-0-4-0`: `title: Release Apache SkyWalking GraalVM Distro {version}`, `date`, `author: SkyWalking Team` and `description` as in the previous post. The body opens with the line linking the downloads page, then lists the user-facing changes of the `## {version}` section of `changes/changes.md`, leaving out dependency, build-only and test-only items. |
 
 Run `node scripts/project-config.js` in the website repo before pushing (it needs Node.js and the

@@ -46,7 +46,7 @@ These docs describe how the distro moves runtime code generation to build time:
 
 - **Fast startup** — native binary boots directly to full module initialization
 - **Lower memory footprint** — no JIT compiler, no class-loading overhead
-- **Single binary deployment** — ~203MB self-contained executable, ideal for containers
+- **Single binary deployment** — ~265MB self-contained executable, ideal for containers
 
 ## Project Structure
 

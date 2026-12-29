@@ -6,7 +6,7 @@ distributed systems, providing metrics, tracing, logging, and profiling capabili
 
 **SkyWalking GraalVM Distro** is a distribution of the same Apache SkyWalking OAP server, compiled as a
 GraalVM native image on JDK 25. It moves all dynamic code generation (OAL, MAL, LAL, Hierarchy via
-ANTLR4 + Javassist) and classpath scanning from runtime to build time, producing a ~203MB self-contained
+ANTLR4 + Javassist) and classpath scanning from runtime to build time, producing a ~265MB self-contained
 native binary with the full OAP feature set. No upstream source modifications required.
 
 ### Key Differences from Upstream
@@ -25,6 +25,7 @@ docker run -d \
   -p 12800:12800 \
   -p 11800:11800 \
   -e SW_STORAGE_BANYANDB_TARGETS=<banyandb-host>:17912 \
+  -e JAVA_OPTS=-Xmx2g \
   apache/skywalking-graalvm-distro:latest
 ```
 
@@ -35,7 +36,7 @@ docker run -d \
 | Docker Hub | `apache/skywalking-graalvm-distro` |
 | GHCR | `ghcr.io/apache/skywalking-graalvm-distro` |
 
-Available for `linux/amd64` and `linux/arm64`. macOS arm64 (Apple Silicon) native binary is available on the [GitHub Release](https://github.com/apache/skywalking-graalvm-distro/releases) page.
+Available for `linux/amd64` and `linux/arm64`. Set the heap size with `-Xmx`; above 32 GB, take the `-large-heap` tags ([Heap Size](docs/docker-image.md#heap-size)). macOS arm64 (Apple Silicon) native binary is available on the [GitHub Release](https://github.com/apache/skywalking-graalvm-distro/releases) page.
 
 ## Documentation
 

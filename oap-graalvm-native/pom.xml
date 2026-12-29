@@ -133,6 +133,55 @@
                 </plugins>
             </build>
         </profile>
+        <!-- The collector of the published images, on top of -Pnative and Oracle GraalVM only. The size of its regions is
+             fixed in the image (docs/docker-image.md) -->
+        <profile>
+            <id>g1</id>
+            <activation>
+                <property>
+                    <name>g1.region.size</name>
+                </property>
+            </activation>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.graalvm.buildtools</groupId>
+                        <artifactId>native-maven-plugin</artifactId>
+                        <version>${graalvm.buildtools.version}</version>
+                        <configuration>
+                            <buildArgs combine.children="append">
+                                <buildArg>--gc=G1</buildArg>
+                                <buildArg>-H:+UnlockExperimentalVMOptions</buildArg>
+                                <buildArg>-H:G1HeapRegionSize=${g1.region.size}</buildArg>
+                            </buildArgs>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <!-- With compressed references a heap ends at 32 GB -->
+        <profile>
+            <id>large-heap</id>
+            <activation>
+                <property>
+                    <name>large.heap</name>
+                </property>
+            </activation>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.graalvm.buildtools</groupId>
+                        <artifactId>native-maven-plugin</artifactId>
+                        <version>${graalvm.buildtools.version}</version>
+                        <configuration>
+                            <buildArgs combine.children="append">
+                                <buildArg>-H:-UseCompressedReferences</buildArg>
+                            </buildArgs>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
         <!-- Profile-guided optimization, both on top of -Pnative and Oracle GraalVM only (docs/native-profile.md) -->
         <profile>
             <id>pgo-instrument</id>

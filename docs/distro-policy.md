@@ -315,7 +315,7 @@ All five DSL compilers (OAL/MAL/LAL/TAL/Hierarchy) use ANTLR4 + Javassist v2 eng
 - `log4j2-reflect-config.json` for Log4j2 plugin classes; console-only `log4j2.xml` with `SW_LOG_LEVEL` env var
 - gRPC/Netty/Protobuf/Armeria via GraalVM reachability metadata repository
 - Auto-scanned reflection metadata: Armeria HTTP handlers (~36, incl. admin-server/status/inspect/ui-management/dsl-debugging/trace-pairing-debugging), GraphQL resolvers (~33), GraphQL types (~219), config POJOs (~20)
-- Native binary: ~203MB, boots to full module init with all HTTP endpoints functional
+- Native binary: ~265MB, boots to full module init with all HTTP endpoints functional
 
 ### Native Distro Packaging
 

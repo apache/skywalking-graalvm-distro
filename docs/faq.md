@@ -47,7 +47,7 @@ HTTP servers. The native image runs gRPC TLS on the JDK TLS provider instead of 
 ### What are the system requirements?
 
 - **CPU**: amd64 with `x86-64-v3` (AVX2, BMI2, FMA), AES and PCLMULQDQ, such as Intel Haswell, AMD Zen, or later; or arm64 from ARMv8.1 with AES and PMULL
-- **Memory**: ~512MB minimum, 1GB+ recommended for production
+- **Memory**: a heap of 1 GB or more for production, set with `-Xmx`, and a container with more memory than the heap; see [Heap Size](docker-image.md#heap-size). An idle server takes about 300 MB
 - **Storage**: a BanyanDB instance or an Elasticsearch / OpenSearch cluster (can run on same host or separately)
 - **OS**: Linux (native binary). Docker images based on `debian:bookworm-slim`
 
@@ -63,6 +63,11 @@ HTTP servers. The native image runs gRPC TLS on the JDK TLS provider instead of 
        value: "kubernetes"
      - name: SW_CLUSTER_K8S_NAMESPACE
        value: "skywalking"
+     - name: JAVA_OPTS
+       value: "-Xmx2g"
+   resources:
+     limits:
+       memory: 3Gi
    ```
 3. Configure health checks on port 12800 (`/healthcheck`)
 
@@ -95,8 +100,8 @@ Check for these common issues:
 
 2. **Port conflicts**: The default ports (12800, 11800) may be in use. Check with `netstat` or `ss`.
 
-3. **Insufficient memory**: The native binary needs at least ~400MB of heap. If running in a
-   container with tight limits, increase the memory allocation.
+3. **Insufficient memory**: `OutOfMemoryError` in the log means that the heap is too small: raise `-Xmx`. A container
+   that is killed (`OOMKilled`, exit code 137) has a limit too close to the heap: raise the limit.
 
 ### The boot fails with "no provider found"
 

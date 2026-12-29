@@ -38,7 +38,7 @@ error() { echo "ERROR: $*" >&2; exit 1; }
 # ─── Step 1: Pre-flight checks ──────────────────────────────────────────────
 log "Pre-flight checks..."
 
-for cmd in git gpg tar gh shasum make svn; do
+for cmd in git gpg tar gh shasum make svn zstd python3; do
     command -v "${cmd}" >/dev/null 2>&1 || error "'${cmd}' is not installed"
 done
 log "  Tools: OK"
