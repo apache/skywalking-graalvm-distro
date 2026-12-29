@@ -46,7 +46,7 @@ HTTP servers. The native image runs gRPC TLS on the JDK TLS provider instead of 
 
 ### What are the system requirements?
 
-- **CPU**: amd64 or arm64
+- **CPU**: amd64 with `x86-64-v3` (AVX2, BMI2, FMA), AES and PCLMULQDQ, such as Intel Haswell, AMD Zen, or later; or arm64 from ARMv8.1 with AES and PMULL
 - **Memory**: ~512MB minimum, 1GB+ recommended for production
 - **Storage**: a BanyanDB instance or an Elasticsearch / OpenSearch cluster (can run on same host or separately)
 - **OS**: Linux (native binary). Docker images based on `debian:bookworm-slim`

@@ -270,6 +270,13 @@ jobs:
       - name: Build native image
         run: make native-image
 
+      # No other test tells: TLS works without them, but encrypts in Java code. AES-GCM needs both, AES and the carry-less multiply
+      - name: Check that the binary has the CPU's AES-GCM instructions
+        run: |
+          objdump -d --no-show-raw-insn oap-graalvm-native/target/oap-server \
+            | grep -owE 'v?aesenc|v?pclmul[a-z]*|aese|pmull2?' | sort | uniq -c | tee /tmp/instructions
+          grep -q aes /tmp/instructions && grep -q mul /tmp/instructions
+
       - name: Locate distro tarball
         id: dist
         run: echo "path=$(ls oap-graalvm-native/target/oap-graalvm-native-*-native-dist.tar.gz)" >> "$GITHUB_OUTPUT"
