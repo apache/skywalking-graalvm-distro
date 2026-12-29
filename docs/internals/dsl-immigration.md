@@ -366,6 +366,7 @@ Guava `ClassPath.from()` is used in several places. All replaced with manifest-b
 | Upstream Class | Manifest | Purpose |
 |---|---|---|
 | `AnnotationScan` | `META-INF/annotation-scan/{Annotation}.txt` | One manifest per annotation an `AnnotationListener` listens for |
+| `FunctionCategory` | `META-INF/annotation-scan/FunctionNames.txt` | Names of all OAL and MAL functions (Elasticsearch `logicSharding`) |
 | `SourceReceiverImpl` | `META-INF/annotation-scan/SourceDispatcher.txt` | Dispatcher/decorator discovery |
 | `MeterSystem` | the rule registry (`CompiledRules.meterFunctions()`, from `annotation-scan/MeterFunction.txt`) | 18 meter function classes |
 
@@ -439,6 +440,7 @@ MAL v2 closures (tag/forEach/decorate functions) are compiled into companion cla
 |---|---|---|
 | `OALEngineLoaderService` | `server-core-for-graalvm` | Register the classes and disables of a define's compiled script from the rule registry when its provider loads it |
 | `AnnotationScan` | `server-core-for-graalvm` | Read annotation manifests instead of Guava scan |
+| `FunctionCategory` | `server-core-for-graalvm` | Read the function names from a manifest instead of Guava scan |
 | `SourceReceiverImpl` | `server-core-for-graalvm` | Read dispatcher manifests instead of Guava scan |
 | `MeterSystem` | `server-core-for-graalvm` | Meter functions and pre-generated meter classes from the rule registry |
 | `HierarchyDefinitionService` | `server-core-for-graalvm` | Load pre-compiled hierarchy rule classes by name |
