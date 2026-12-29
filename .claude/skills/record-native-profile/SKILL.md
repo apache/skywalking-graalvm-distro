@@ -210,8 +210,9 @@ comm -23 <(grep -oE "'[a-z_]+'" skywalking/oap-server/mqe-grammar/src/main/antlr
 
 Of the settings, most are addresses, passwords, ports and shorter periods for a quick test. Take one into a scenario when it
 picks other code on one of the five paths, as `SW_STORAGE_ES_LOGIC_SHARDING` (how Elasticsearch's indices are cut) and
-`SW_OTEL_TRACE_STORAGE` (how OTLP traces are stored) do, in a scenario that already has the data. TLS is left out on
-purpose, see the docs. A project does the same with the settings of its own deployments.
+`SW_OTEL_TRACE_STORAGE` (how OTLP traces are stored) do, in a scenario that already has the data. TLS and other
+versions of a storage are left out on purpose, see the docs. A project does the same with the settings of its own
+deployments.
 
 Keep the weights true to production: the profile records how often each branch is taken. A normal case may repeat; an
 error, an abort or a malformed input has to stay a few percent of its kind, or the compiler lays out the code for the
@@ -235,6 +236,8 @@ make -C $DISTRO record-profile [DOCKER_IMAGE=<name>] [SCENARIOS=<dir>/scenarios/
 Read `<scenario>-<storage>-traffic.log` in the output directory (`$DISTRO/test/profile/target/profile` without
 `OUT_DIR`) before anything else:
 
+- **`did not start`**, with `exited (1)` above it: `docker run` the image with the same mounts and read its log. Files of a
+  checkout made with umask 077 cannot be read by the container's user (`AccessDenied`): `chmod -R a+rX` on them.
 - **`failed`**, once for rounds and once for calls: the data did not arrive, so its part of the profile is missing. Fix
   that first; a few in a hundred, at the start, are none. The recording fails when half of a kind's did, and names the
   kind in the line `failed: ...`.

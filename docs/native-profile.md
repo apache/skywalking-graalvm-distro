@@ -149,8 +149,14 @@ The path starts at the scenario's directory. The case has to run on Compose and 
 those in `test/e2e/cases` do. Its trigger and its checks do not run. `STORAGES` is not used, the case has a storage of its
 own, and the files of the run are named `<scenario>-<case>`.
 
-Not covered: TLS, on the gRPC and HTTP ports and towards the storage. It takes certificates, and clients that use them. An
-OAP that ends TLS itself runs code this profile does not know; let a proxy do it, or record a scenario of your own.
+**One version of each storage is enough**, as the OAP's client runs the same code against the others. The same load on
+Elasticsearch 7.17 and 8.18, on a BanyanDB liaison with a data node, on BanyanDB with a password, and of two OAPs on
+Elasticsearch had less than 0.001% of its calls in methods the profile does not know. To ask about another storage, record a
+run on it (`ES_VERSION`, or `E2E_SETUP`) and name its profile in [`OTHER_LOAD`](#a-load-that-was-not-recorded).
+
+Not recorded: TLS, which takes certificates, and clients that use them. Towards the storage it is little: with TLS and a
+password, on BanyanDB, Elasticsearch and OpenSearch, less than 0.05% of the calls were new to the profile. Of an OAP that
+ends TLS on its gRPC and HTTP ports nothing was measured: let a proxy do it, or record a scenario of your own.
 
 The load is a medium one on purpose. What matters is that the common paths run far more often than the rare ones, as
 they do in production. Four times the data went one way in the OAP's code that the recording of `mesh` did not know, eight

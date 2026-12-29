@@ -83,6 +83,12 @@ services:
       profile:
         ipv4_address: 172.30.253.12
     environment: *cluster
+    # Two OAPs that start at once on a new Elasticsearch create the same index, and one of them exits
+    depends_on:
+      oap:
+        condition: service_healthy
+      pods:
+        condition: service_completed_successfully
 
   traffic:
     depends_on:
