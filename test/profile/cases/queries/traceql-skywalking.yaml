@@ -1,0 +1,46 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# TraceQL over the native traces, as Grafana's Tempo data source asks. Only BanyanDB searches them this way; the other
+# storages answer 500.
+defaults:
+  port: 3200
+requests:
+  - path: /skywalking/api/status/buildinfo
+  - path: /skywalking/api/search/tags
+    params: {start: '${start}', end: '${end}'}
+  - path: /skywalking/api/v2/search/tags
+    params: {start: '${start}', end: '${end}'}
+  - path: /skywalking/api/v2/search/tag/resource.service.name/values
+    params: {start: '${start}', end: '${end}'}
+  - path: /skywalking/api/v2/search/tag/status/values
+    params: {start: '${start}', end: '${end}'}
+  - path: /skywalking/api/v2/search/tag/span.http.method/values
+    params: {start: '${start}', end: '${end}'}
+  - path: /skywalking/api/search
+    params: {q: '{resource.service.name="${service}"}', start: '${start}', end: '${end}', limit: 20}
+    status: [200, 500]
+  - path: /skywalking/api/search
+    params: {q: '{duration>1ms}', start: '${start}', end: '${end}', limit: 20}
+    status: [200, 500]
+  - path: /skywalking/api/search
+    params: {q: '{resource.service.name="${service}" && span.http.method="GET"}', start: '${start}', end: '${end}', limit: 20}
+    status: [200, 500]
+  - path: /skywalking/api/v2/traces/${skywalkingTraceHex}
+  - path: /skywalking/ready
+  - path: /skywalking/api/echo
+  - path: /skywalking/api/search/tag/resource.service.name/values
+    params: {start: '${start}', end: '${end}'}
+  - path: /skywalking/api/traces/${skywalkingTraceHex}

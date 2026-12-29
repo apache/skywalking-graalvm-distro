@@ -73,12 +73,38 @@ else
   M2_MOUNT := "$(HOME)/.m2":/root/.m2
 endif
 
+# The name docker-native gives its image, without a tag; docker-native-instrumented adds `:instrumented`
+DOCKER_IMAGE ?= skywalking-oap-native
+
+# Recorded profiles (.iprof, comma separated) the native image is optimized with; unset, the image is built without.
+# Oracle GraalVM only (docs/native-profile.md). `make fetch-profile` gets the published one, PROFILE_TAG=<timestamp> an
+# earlier one.
+PGO_PROFILE ?=
+PROFILE_TAG ?= latest
+FETCHED_PROFILE := test/profile/target/fetched/oap.iprof
+# What the last native image was built with, for the docker image's label
+BUILT_PROFILE := oap-graalvm-native/target/native-profile.txt
+# What the last instrumented binary was built from, for the docker image's labels; every build cleans it away
+INSTRUMENTED_FROM := oap-graalvm-native/target/instrumented-from.properties
+PROFILE_LABEL := org.apache.skywalking.compiling-policy
+comma := ,
+PGO_PROFILES := $(abspath $(subst $(comma), ,$(PGO_PROFILE)))
+ifneq ($(PGO_PROFILES),)
+  PGO_MISSING := $(filter-out $(wildcard $(PGO_PROFILES)),$(PGO_PROFILES))
+  ifneq ($(PGO_MISSING),)
+    $(error PGO_PROFILE names no file: $(PGO_MISSING))
+  endif
+  NATIVE_MVN_ARGS += -Dpgo.profile="$(subst $(eval) ,$(comma),$(PGO_PROFILES))"
+endif
+
 # The tests verify-rules runs: the precompiler's and the ones that read the compiled rules, not the ones pinned to
 # the bundled rule set.
 VERIFY_RULES_PRECOMPILER_TESTS := PrecompilerTest,OalPassTest,ClasspathScansTest,PrecompileFailureTest,TALPrecompileTest,RegistryParityTest,RegistryGeneratorTest,RulesStagerTest,LalRegistrationCheckTest,LalConfigDataTest,LalPrecompileTest,TalActivationCheckTest,HierarchyCheckTest,HierarchyPrecompileTest,ManifestEscapeTest
 VERIFY_RULES_SERVER_TESTS := TALPrecompiledRuleTest,TalDSLManifestTest,OverlayRuleTest,MalCoordinatesLookupTest,OverlayLalRuleTest,LalRuntimeTypeParityTest,CompiledRuleActivationTest,BundledRuleCatalogParityTest
 
-.PHONY: all clean build init-submodules init-skywalking build-distro compile test javadoc dist info docker-up docker-down boot shutdown native-image native-image-macos native-dist trace-agent docker-native verify-rules
+.PHONY: all clean build init-submodules init-skywalking build-distro compile test javadoc dist info docker-up docker-down boot shutdown native-image native-image-macos native-dist trace-agent docker-native verify-rules \
+	native-image-instrumented docker-native-instrumented fetch-profile record-profile check-native-image profile-coverage read-profile \
+	test-profile
 
 all: build
 
@@ -168,7 +194,66 @@ verify-rules:
 
 # Build native image (requires GraalVM JDK)
 native-image: compile
-	$(MVN) package -pl oap-graalvm-native -Pnative -DskipTests $(HOST_MVN_ARGS)
+	$(MVN) package -pl oap-graalvm-native -Pnative -DskipTests $(HOST_MVN_ARGS) $(NATIVE_MVN_ARGS)
+	@$(if $(PGO_PROFILES),test/profile/registry.sh names $(PGO_PROFILES),echo none) > $(BUILT_PROFILE)
+	@echo "native profile: $$(cat $(BUILT_PROFILE))"
+
+# The image that records a profile: slower, and it writes default.iprof when it stops (or where
+# -XX:ProfilesDumpFile names). Never the image to ship.
+native-image-instrumented: compile
+	@mkdir -p $(dir $(INSTRUMENTED_FROM)) && \
+		commit=$$(git rev-parse HEAD)$$([ -z "$$(git status --porcelain)" ] || echo -dirty) && submodule=$$(git -C skywalking rev-parse HEAD) && \
+		printf 'commit=%s\nsubmodule=%s\ngraalvm=%s\n' "$$commit" "$$submodule" "$(GRAAL_HOME_VERSION)" > $(INSTRUMENTED_FROM).new
+	$(MVN) package -pl oap-graalvm-native -Pnative,pgo-instrument -DskipTests $(HOST_MVN_ARGS)
+	@mv $(INSTRUMENTED_FROM).new $(INSTRUMENTED_FROM)
+	@echo instrumented > $(BUILT_PROFILE)
+
+docker-native-instrumented:
+	@[ -f $(INSTRUMENTED_FROM) ] || \
+		{ echo "the last native image is not an instrumented one: make native-image-instrumented first" >&2; exit 1; }
+	dist=$$(ls oap-graalvm-native/target/oap-graalvm-native-*-native-dist.tar.gz) && docker build -f docker/Dockerfile.native \
+		--build-arg DIST=$$dist \
+		$$(sed 's/^/--label $(PROFILE_LABEL)./' $(INSTRUMENTED_FROM)) \
+		-t $(DOCKER_IMAGE):instrumented .
+
+# Fetch the published profile and print the timestamp and digest it is
+fetch-profile:
+	test/profile/registry.sh pull $(dir $(FETCHED_PROFILE)) $(PROFILE_TAG)
+	@echo "build with it: make native-image PGO_PROFILE=$(FETCHED_PROFILE)"
+
+# Record a profile with the instrumented image, a run for each scenario and storage. The result is
+# test/profile/target/profile/oap.iprof with its coverage report. test/profile/record.sh names the variables that
+# change the run.
+RECORD := M2_REPO="$(if $(strip $(M2_REPO)),$(abspath $(M2_REPO)))" GRAAL_HOME="$(GRAAL_HOME)" \
+	PROFILE_MVN_ARGS="$(BASE_MVN_ARGS)" test/profile/record.sh
+record-profile:
+	OAP_IMAGE="$${OAP_IMAGE:-$(DOCKER_IMAGE):instrumented}" $(RECORD)
+
+# Run the same traffic against an image, by default the one docker-native made, to see that it answers
+check-native-image:
+	OAP_IMAGE="$${OAP_IMAGE:-$(DOCKER_IMAGE):latest}" $(RECORD) check
+
+# What the profiles in PGO_PROFILE, or else the last recording, cover of the last build (or the jars in the directory
+# LIBS) and of EXTENSION_JARS, and of the calls in the profile OTHER_LOAD, of a load that was not recorded
+profile-coverage:
+	test/profile/coverage.py --gate $(if $(OTHER_LOAD),--other-load $(abspath $(OTHER_LOAD))) $(if $(LIBS),--libs $(abspath $(LIBS))) $(addprefix --gaps ,$(abspath $(subst $(comma), ,$(KNOWN_GAPS)))) \
+		$(addprefix --extension-jar ,$(abspath $(subst $(comma), ,$(EXTENSION_JARS)))) \
+		$(or $(PGO_PROFILES),test/profile/target/profile/oap.iprof)
+
+# The same profiles over the code they were recorded from: which way each condition went in the methods CODE names, or of
+# all that ran often the ones that always went one way, or the ways OTHER_LOAD went that the profiles never saw. CLASSES is
+# a regular expression on the classes of these lists, LEAST how often is often, SOURCES the source trees of a project's
+# own code
+read-profile:
+	@test/profile/read_profile.py $(addprefix --code ,$(subst $(comma), ,$(CODE))) $(if $(CLASSES),--in '$(CLASSES)') $(if $(LEAST),--least $(LEAST)) \
+		$(if $(OTHER_LOAD),--other-load $(abspath $(OTHER_LOAD))) \
+		$(if $(LIBS),--libs $(abspath $(LIBS))) $(addprefix --source ,$(abspath $(subst $(comma), ,$(SOURCES)))) \
+		$(addprefix --extension-jar ,$(abspath $(subst $(comma), ,$(EXTENSION_JARS)))) \
+		$(or $(PGO_PROFILES),test/profile/target/profile/oap.iprof)
+
+# The tests of the tools that judge, read and check a profile: seconds, no Docker and no build
+test-profile:
+	python3 -B -m unittest discover -s test/profile/tools-test
 
 # Build Linux native image from macOS using Docker.
 # Java compilation is platform-independent (already done on host via `compile`).
@@ -181,6 +266,7 @@ native-image-macos: compile
 		-w /workspace \
 		$(GRAALVM_IMAGE) \
 		./mvnw package -pl oap-graalvm-native -Pnative -DskipTests $(CONTAINER_MVN_ARGS)
+	@echo none > $(BUILT_PROFILE)
 
 # Run tracing agent to capture supplementary native-image metadata
 # Merges with pre-generated reflect-config.json from the precompiler
@@ -192,9 +278,10 @@ trace-agent: build-distro docker-up
 
 # Build Docker image with native binary (requires prior: make native-image)
 docker-native:
-	docker build -f docker/Dockerfile.native \
-		--build-arg DIST=$$(ls oap-graalvm-native/target/oap-graalvm-native-*-native-dist.tar.gz) \
-		-t skywalking-oap-native .
+	dist=$$(ls oap-graalvm-native/target/oap-graalvm-native-*-native-dist.tar.gz) && docker build -f docker/Dockerfile.native \
+		--build-arg DIST=$$dist \
+		--label $(PROFILE_LABEL)="$$(cat $(BUILT_PROFILE) 2>/dev/null || echo none)" \
+		-t $(DOCKER_IMAGE) .
 
 # Build distro and boot OAP with BanyanDB
 boot: build-distro docker-up

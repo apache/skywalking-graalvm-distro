@@ -41,7 +41,7 @@ services:
       - 17912
 
   oap:
-    image: skywalking-oap-native:latest
+    image: "${OAP_IMAGE:-skywalking-oap-native:latest}"
     expose:
       - 11800
       - 12800
@@ -66,7 +66,7 @@ services:
   # A second OAP over the same storage, with the hide setting, for the withheld case. It boots after the first,
   # which installs the shared schema, and receives nothing: the Sessionizer pushes to oap.
   oaphide:
-    image: skywalking-oap-native:latest
+    image: "${OAP_IMAGE:-skywalking-oap-native:latest}"
     expose:
       - 11800
       - 12800

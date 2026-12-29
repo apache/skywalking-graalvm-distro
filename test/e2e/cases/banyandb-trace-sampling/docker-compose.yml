@@ -54,7 +54,7 @@ services:
   # The distroless BanyanDB has no healthcheck, and the native OAP reaches storage well before a
   # JVM one would, so it waits for the port itself instead of exiting on the first refused connect.
   oap:
-    image: skywalking-oap-native:latest
+    image: "${OAP_IMAGE:-skywalking-oap-native:latest}"
     entrypoint: ["/bin/sh", "-c", "until nc -z banyandb 17912; do sleep 1; done; exec ./oap-server -Dlog4j2.configurationFile=config/log4j2.xml"]
     expose:
       - 11800

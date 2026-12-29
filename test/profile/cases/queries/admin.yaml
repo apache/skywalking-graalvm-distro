@@ -1,0 +1,83 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# What an operator asks the admin port (17128) for, reads only, and the health check
+defaults:
+  port: 17128
+requests:
+  - path: /status/cluster/nodes
+  - path: /status/config/ttl
+  - path: /status/alarm/rules
+  - path: /status/alarm/service_resp_time_rule
+  - path: /status/alarm/service_resp_time_rule/${service}
+  - path: /debugging/config/dump
+  - path: /debugging/query/mqe
+    params: {dumpDBRsp: 'true', expression: service_cpm, startTime: '${startMinute}', endTime: '${endMinute}', step: MINUTE, service: '${service}', serviceLayer: GENERAL}
+  - path: /debugging/query/trace/queryBasicTraces
+    params: {service: '${service}', serviceLayer: GENERAL, startTime: '${startMinute}', endTime: '${endMinute}', step: MINUTE, traceState: ALL, queryOrder: BY_DURATION, pageNum: 1, pageSize: 15}
+    # A storage answers trace searches through one of two APIs, this one is not BanyanDB's
+    status: [200, 500]
+  - path: /debugging/query/trace/queryTrace
+    params: {traceId: '${skywalkingTraceId}', startTime: '${startMinute}', endTime: '${endMinute}', step: MINUTE}
+  - path: /debugging/query/zipkin/api/v2/traces
+    params: {serviceName: frontend, endTs: '${endMillis}', lookback: 900000, limit: 10}
+  - path: /debugging/query/zipkin/api/v2/trace
+    params: {traceId: '${zipkinTraceId}'}
+  - path: /debugging/query/otlp/api/search
+    params: {q: '{resource.service.name="frontend"}', start: '${start}', end: '${end}', limit: 10}
+  - path: /debugging/query/otlp/api/v2/trace
+    params: {traceId: '${otlpTraceId}', start: '${start}', end: '${end}'}
+  - path: /debugging/query/topology/getGlobalTopology
+    params: {startTime: '${startMinute}', endTime: '${endMinute}', step: MINUTE, serviceLayer: GENERAL}
+  - path: /debugging/query/topology/getServicesTopology
+    params: {startTime: '${startMinute}', endTime: '${endMinute}', step: MINUTE, serviceLayer: GENERAL, services: '${service}'}
+  - path: /debugging/query/topology/getServiceInstanceTopology
+    params: {startTime: '${startMinute}', endTime: '${endMinute}', step: MINUTE, clientService: '${service}', serverService: '${service}', clientServiceLayer: GENERAL, serverServiceLayer: GENERAL}
+  - path: /debugging/query/topology/getEndpointDependencies
+    params: {startTime: '${startMinute}', endTime: '${endMinute}', step: MINUTE, service: '${service}', serviceLayer: GENERAL, endpoint: '${endpoint}'}
+  # Only the instances of the network profiling sample have processes that call each other
+  - path: /debugging/query/topology/getProcessTopology
+    params: {startTime: '${startMinute}', endTime: '${endMinute}', step: MINUTE, service: 'agent::meter-0', serviceLayer: GENERAL, instance: 'instance-0'}
+  - path: /debugging/query/log/queryLogs
+    params: {service: '${service}', serviceLayer: GENERAL, startTime: '${startMinute}', endTime: '${endMinute}', step: MINUTE, queryOrder: DES, pageNum: 1, pageSize: 15}
+  - path: /inspect/metrics
+    params: {regex: 'service_.*'}
+  - path: /inspect/entities
+    params: {metric: service_cpm, start: '${startMinute}', end: '${endMinute}', step: MINUTE, limit: 20}
+  - path: /inspect/values
+    body: '{"expression": "foreign_cpm", "entity": {"scope": "Service", "serviceName": "${service}", "normal": true}, "start": "${startMinute}", "end": "${endMinute}", "step": "MINUTE", "foreignMetrics": [{"name": "foreign_cpm", "valueColumn": "value", "valueType": "LONG"}]}'
+    # A metric another OAP has written, which none did
+    status: [200, 400, 500]
+  - path: /runtime/oal/files
+  - path: /runtime/oal/files/oal%2Fcore.oal
+  - path: /runtime/oal/rules
+  - path: /runtime/oal/rules/Service
+  - path: /runtime/tal/files
+  - path: /runtime/tal/files/otlp-general
+    status: [200, 404]
+  - path: /runtime/rule/list
+  - path: /runtime/rule/status
+  - path: /runtime/rule/bundled
+    params: {catalog: otel-rules}
+  - path: /runtime/rule
+    params: {catalog: otel-rules, name: vm}
+  - path: /dsl-debugging/status
+  - path: /dsl-debugging/sessions
+  - path: /trace-pairing-debugging/status
+  - path: /trace-pairing-debugging/pairings
+  - path: /ui-management/templates
+  - path: /healthcheck
+    port: 12800
+    status: [200, 503]

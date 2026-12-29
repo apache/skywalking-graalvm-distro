@@ -134,6 +134,10 @@ oap-native/
 The binary reads its configuration from the `config/` directory next to it, whatever the working directory, and from
 nothing else: without that directory it fails at once.
 
+With Oracle GraalVM, the image can be optimized with a profile recorded under a typical load
+(`make fetch-profile`, then `make native-image PGO_PROFILE=<file>`); see
+[Building with a Recorded Profile](native-profile.md).
+
 ### Cross-Compiling for Linux on macOS
 
 If you are on macOS and need a Linux native binary (e.g., for Docker):
