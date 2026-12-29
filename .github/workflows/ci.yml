@@ -493,6 +493,8 @@ jobs:
             case: storage-elasticsearch
           - name: Storage Elasticsearch Sharding
             case: storage-elasticsearch-sharding
+          - name: Storage Elasticsearch Pre-install Check
+            case: storage-elasticsearch-pre-install-check
           - name: Storage OpenSearch
             case: storage-opensearch
           - name: OTLP Traces Native

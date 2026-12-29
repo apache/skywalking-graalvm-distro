@@ -115,10 +115,11 @@ Run all five v2 compilers at build time via their native exposed APIs (`setClass
 ## Classpath Scanning (Guava ClassPath)
 
 ### What Happens
-`ClassPath.from()` used in `SourceReceiverImpl.scan()`, `AnnotationScan`, `MeterSystem`, `DefaultMetricsFunctionRegistry`, `FilterMatchers`, `MetricsHolder`.
+`ClassPath.from()` used in `SourceReceiverImpl.scan()`, `AnnotationScan`, `FunctionCategory`, `MeterSystem`, `DefaultMetricsFunctionRegistry`, `FilterMatchers`, `MetricsHolder`.
 
 ### What Was Solved
 - `AnnotationScan` and `SourceReceiverImpl` replaced with same-FQCN classes that read from build-time manifests under `META-INF/annotation-scan/`: one per annotation an upstream `AnnotationListener` listens for (the precompiler asks each listener: today `ScopeDeclaration`, `Stream`, `Disable`, `MultipleDisable`), plus `SourceDispatcher` and `ISourceDecorator`. A missing manifest, or a class one lists that does not load, fails the boot, as upstream's scan fails on a class it cannot load.
+- `FunctionCategory` replaced with a same-FQCN class whose `allUniqueFunctionNames()`, which the Elasticsearch storage asks with `logicSharding` before it installs its tables, reads the names upstream's scan returned at build time (`FunctionNames.txt`).
 - `DefaultMetricsFunctionRegistry`, `FilterMatchers`, `MetricsHolder` — these only run inside the OAL engine at build time, not at runtime. Automatically solved.
 - `MeterSystem` replaced with a same-FQCN class that takes the meter function classes (18) and the pre-generated meter classes from the rule registry. Solved as part of MAL immigration.
 
@@ -166,7 +167,7 @@ Each upstream JAR that has replacement classes gets a corresponding `*-for-graal
 
 | Module | Replacement Classes | Purpose |
 |---|---|---|
-| `server-core-for-graalvm` | `OALEngineLoaderService`, `AnnotationScan`, `SourceReceiverImpl`, `MeterSystem`, `HierarchyDefinitionService`, `LayerExtensionLoader` | OAL / meter classes, hierarchy and layer extensions from the rule registry, annotation scans from manifests, instead of Javassist/ClassPath/YAML |
+| `server-core-for-graalvm` | `OALEngineLoaderService`, `AnnotationScan`, `FunctionCategory`, `SourceReceiverImpl`, `MeterSystem`, `HierarchyDefinitionService`, `LayerExtensionLoader` | OAL / meter classes, hierarchy and layer extensions from the rule registry, annotation scans from manifests, instead of Javassist/ClassPath/YAML |
 | `oap-graalvm-server` (the original excluded from `library-util-for-graalvm`) | `YamlConfigLoaderUtils` | Set config fields via their setters, and `Field.set` where no setter writes one, as upstream |
 | `meter-analyzer-for-graalvm` | `DSL` (v2), `FilterExpression`, `Rules` | Pre-compiled v2 `MalExpression` / `MalFilter` classes and the rule files from the rule registry |
 | `log-analyzer-for-graalvm` | `DSL` (v2), `LALConfigs` | Pre-compiled v2 `LalExpression` classes and the rule files from the rule registry |

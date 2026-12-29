@@ -18,7 +18,7 @@ Two test-based mechanisms detect upstream drift:
 
 1. **`ReplacementClassStalenessTest`** — SHA-256 tracks upstream `.java` source files.
    Hashes recorded in `oap-graalvm-server/src/test/resources/replacement-source-sha256.properties`.
-   Tracks every replacement's upstream source (20 files, see "Tracking Gaps" below).
+   Tracks every replacement's upstream source (21 files, see "Tracking Gaps" below).
 
 2. **`PrecompiledYamlStalenessTest`** — SHA-256 tracks ~116 YAML rule files (MAL, LAL, TAL, ...) consumed
    by the precompiler. Hashes recorded in `oap-graalvm-server/src/test/resources/precompiled-yaml-sha256.properties`.
@@ -41,12 +41,13 @@ JAVA_HOME=/Users/wusheng/.sdkman/candidates/java/25-graal make build-distro
 
 ## Complete Replacement Inventory
 
-### server-core-for-graalvm (6 classes)
+### server-core-for-graalvm (7 classes)
 
 | Replacement Class | Upstream Source | Change | Staleness Tracked |
 |---|---|---|---|
 | `OALEngineLoaderService` | `server-core/.../oal/rt/OALEngineLoaderService.java` | Register a define's compiled OAL script (`CompiledRules`) when its provider loads it, instead of Javassist | **Yes** |
 | `AnnotationScan` | `server-core/.../annotation/AnnotationScan.java` | Read manifests instead of Guava ClassPath scan | **Yes** |
+| `FunctionCategory` | `server-core/.../analysis/FunctionCategory.java` | Read the names of all functions from a manifest instead of Guava ClassPath scan | **Yes** |
 | `SourceReceiverImpl` | `server-core/.../source/SourceReceiverImpl.java` | Read manifests instead of Guava ClassPath scan | **Yes** |
 | `MeterSystem` | `server-core/.../analysis/meter/MeterSystem.java` | Take the meter functions and pre-generated Javassist classes from the rule registry; `create` is upstream's boot path with the class the build recorded for the metric name looked up instead of generated | **Yes** |
 | `HierarchyDefinitionService` | `server-core/.../config/HierarchyDefinitionService.java` | Definition and pre-compiled matching rules from the rule registry instead of the YAML and the `HierarchyRuleProvider` SPI; upstream's `HierarchyService` runs unchanged on its `MatchingRule` | **Yes** |
@@ -105,13 +106,13 @@ plugin the distro does not ship must not reach the classpath.
 
 ## Tracking Gaps
 
-All **20 replacement source files** are tracked in `replacement-source-sha256.properties`, with the upstream sources
+All **21 replacement source files** are tracked in `replacement-source-sha256.properties`, with the upstream sources
 whose logic a distro class or precompiler pass copies or replays (`OAPServerBootstrap`, the runtime-rule read routes,
 `LogFilterListener`, `SpanFilterListener`, ...). `ReplacementClassStalenessTest` requires every same-FQCN class here and
 in `oap-graalvm-server` to be tracked.
 The v2 upstream migration removed many v1 files; remaining replacements cover:
 
-- server-core-for-graalvm: 6 files (OALEngineLoaderService, AnnotationScan, SourceReceiverImpl, MeterSystem, HierarchyDefinitionService, LayerExtensionLoader)
+- server-core-for-graalvm: 7 files (OALEngineLoaderService, AnnotationScan, FunctionCategory, SourceReceiverImpl, MeterSystem, HierarchyDefinitionService, LayerExtensionLoader)
 - meter-analyzer-for-graalvm: 3 files (DSL v2, FilterExpression v2, Rules v2)
 - log-analyzer-for-graalvm: 2 files (DSL v2, LALConfigs v2)
 - trace-analyzer-for-graalvm: 2 files (TalDSL, TALConfigs)

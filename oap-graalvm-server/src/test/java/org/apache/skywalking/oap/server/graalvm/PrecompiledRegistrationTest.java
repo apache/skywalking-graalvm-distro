@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import org.apache.skywalking.oap.server.core.analysis.FunctionCategory;
 import org.apache.skywalking.oap.server.core.analysis.ISourceDecorator;
 import org.apache.skywalking.oap.server.core.analysis.SourceDispatcher;
 import org.apache.skywalking.oap.server.core.analysis.Stream;
@@ -131,6 +132,18 @@ class PrecompiledRegistrationTest {
     // =========================================================================
     // 1b. The registry's meter functions vs Guava ClassPath comparison
     // =========================================================================
+
+    @Test
+    void functionNamesMatchClasspath() throws Exception {
+        Set<String> scanned = new TreeSet<>();
+        for (FunctionCategory category : FunctionCategory.values()) {
+            for (String name : guavaScanAnnotation(category.getAnnotationClass())) {
+                scanned.add(FunctionCategory.uniqueFunctionName(Class.forName(name)));
+            }
+        }
+        assertEquals(scanned, new TreeSet<>(FunctionCategory.allUniqueFunctionNames()),
+            "Function names manifest does not match classpath scan");
+    }
 
     @Test
     void meterFunctionsMatchClasspath() throws Exception {

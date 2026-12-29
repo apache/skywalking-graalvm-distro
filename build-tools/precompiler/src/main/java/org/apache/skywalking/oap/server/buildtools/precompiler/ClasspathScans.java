@@ -72,6 +72,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.skywalking.oap.server.library.util.ResourceUtils;
+import org.apache.skywalking.oap.server.core.analysis.FunctionCategory;
 import org.apache.skywalking.oap.server.core.analysis.ISourceDecorator;
 import org.apache.skywalking.oap.server.core.analysis.SourceDispatcher;
 import org.apache.skywalking.oap.server.core.analysis.meter.function.AcceptableValue;
@@ -122,6 +123,10 @@ final class ClasspathScans {
         final Map<String, Class<? extends AcceptableValue>> meterFunctions = meterFunctionRegister(allClasses);
         writeManifest(annotationScanDir.resolve("MeterFunction.txt"), meterFunctions.entrySet().stream()
             .map(e -> e.getKey() + "=" + e.getValue().getName()).collect(Collectors.toList()));
+
+        // What FunctionCategory answers in the image, where its scan finds no class
+        writeManifest(annotationScanDir.resolve("FunctionNames.txt"),
+            new ArrayList<>(new TreeSet<>(FunctionCategory.allUniqueFunctionNames())));
 
         // The rest are build intermediates of the reflection metadata, which the generated jar leaves out.
         writeManifest(annotationScanDir.resolve("StorageBuilders.txt"),
