@@ -106,6 +106,7 @@ public final class ProfileTraffic {
         data.put("profiling-tasks", ProfilingTasks::new);
         data.put("browsers", BrowsersAndEvents::new);
         data.put("envoy-logs", AccessLogs::new);
+        data.put("sidecar-metrics", EnvoyMetrics::new);
         data.put("kubernetes-logs", KubernetesAccessLogs::new);
         data.put("logs", to -> new LogSamples(to, skywalking, rules, cases));
         Map.of("analyzed-traces", OtlpTraces.Form.ANALYZED, "stored-traces", OtlpTraces.Form.STORED,

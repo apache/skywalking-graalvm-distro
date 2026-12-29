@@ -252,7 +252,8 @@ Read `<scenario>-<storage>-traffic.log` in the output directory (`$DISTRO/test/p
 ### How much payload
 
 The load has to be production's in kind and in its proportions, not in its rate. Measured with the scenario `mesh` (4,000
-access logs/s, agents, meters and queries for three minutes, the OAP on 8 CPUs), recorded again with another load:
+access logs/s, agents, meters and queries for three minutes, the OAP on 8 CPUs, before it had the sidecars' metrics),
+recorded again with another load:
 
 | The other load | Compared with `mesh` |
 |---|---|
@@ -263,7 +264,11 @@ access logs/s, agents, meters and queries for three minutes, the OAP on 8 CPUs),
 
 So decide in this order:
 
-1. **Kinds.** Step 3. No rate makes up for a shape that nobody sends.
+1. **Kinds, and their share.** Step 3. No rate makes up for a shape that nobody sends. For each kind ask what the senders
+   of a large deployment push: how many there are, how often each sends, how much is in one message. Every rule's class
+   having run does not answer that. `envoy-metrics`, eight sidecars that send the rules' test samples, passed the gate, and
+   only one of the receiver's three types of metric ever ran. 80 sidecars that send their statistics as Envoy does, 290 in
+   a message every five seconds, doubled the calls of `mesh`, most of them to match the rules' regular expressions.
 2. **Time and state.** At least three minutes for a scenario, as metrics are stored by the minute and queries begin after 75
    seconds, and more than five for the one with alarms and timers. Dozens of services whose names come back, so that caches
    hit and lists fill up.
@@ -283,7 +288,7 @@ So decide in this order:
 5. **The proof** is a load nobody recorded for, at the end of step 5, and after that the CPU, in step 6.
 
 **On top of an e2e setup.** The requests of an e2e case, one every few seconds, show that something works. They make
-nothing hot: `simple-java-agent` ran a twelfth of the calls of `mesh`. Where the setup is what you want, a real agent, a
+nothing hot: `simple-java-agent` made a 25th of the calls of `mesh`. Where the setup is what you want, a real agent, a
 gateway, several OAPs, name the case in `scenario.env` (`E2E_SETUP=<path from the scenario>`) and choose `TRAFFIC` and
 `DURATION` as above. The recording starts the case's compose file as it is, without its trigger and checks, and sends the
 load into it. Do not copy the case, and do not raise the rate of its trigger.

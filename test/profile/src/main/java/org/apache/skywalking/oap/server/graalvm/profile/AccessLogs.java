@@ -50,8 +50,8 @@ import org.apache.skywalking.satellite.envoy.accesslog.v3.SatelliteAccessLogServ
  * certificate.
  */
 final class AccessLogs implements Traffic {
-    private static final int SERVICES = 40;
-    private static final int PODS = 2;
+    static final int SERVICES = 40;
+    static final int PODS = 2;
     private static final int BATCH = 10;
     private static final int SIDECARS_PER_ROUND = 20;
 
@@ -81,7 +81,7 @@ final class AccessLogs implements Traffic {
         for (int i = 0; i < SIDECARS_PER_ROUND; i++) {
             final int self = (round * SIDECARS_PER_ROUND + i) % (SERVICES * PODS);
             final StreamAccessLogsMessage.Builder message = StreamAccessLogsMessage.newBuilder();
-            final boolean gateway = self / PODS % 10 == 4;
+            final boolean gateway = isGateway(self);
             // Of the gateways only one pod logs TCP
             final boolean tcp = self % 10 == 9 && (!gateway || self == 9);
             // One sidecar in twenty logs through a Satellite, which has one stream for all and names the node in each message
@@ -90,9 +90,7 @@ final class AccessLogs implements Traffic {
             if (stream.isNew() || throughSatellite) {
                 message.setIdentifier(StreamAccessLogsMessage.Identifier.newBuilder()
                     .setLogName(tcp ? "tcp_envoy_accesslog" : "http_envoy_accesslog")
-                    .setNode(Node.newBuilder().setId((gateway ? "router~" : "sidecar~") + ip(self) + "~" + pod(self)
-                                                         + ".mesh~mesh.svc.cluster.local")
-                                 .setCluster(service(self) + ".mesh").setMetadata(metadata(self))));
+                    .setNode(node(self)));
             }
             for (int entry = 0; entry < BATCH; entry++) {
                 final int other = (self + 1 + random.nextInt(3) * PODS * 5 + PODS) % (SERVICES * PODS);
@@ -117,7 +115,20 @@ final class AccessLogs implements Traffic {
         satellite.finish();
     }
 
-    private static String service(final int pod) {
+    static boolean isGateway(final int pod) {
+        return pod / PODS % 10 == 4;
+    }
+
+    /**
+     * What the first message of a sidecar's stream names it by.
+     */
+    static Node node(final int pod) {
+        return Node.newBuilder().setId((isGateway(pod) ? "router~" : "sidecar~") + ip(pod) + "~" + pod(pod)
+                                           + ".mesh~mesh.svc.cluster.local")
+                   .setCluster(service(pod) + ".mesh").setMetadata(metadata(pod)).build();
+    }
+
+    static String service(final int pod) {
         return "mesh-service-" + pod / PODS;
     }
 

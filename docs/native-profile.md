@@ -121,7 +121,7 @@ one typical use, which is what makes its code hot, and one brings the rest of th
 
 | Scenario | Storage | Runs hot |
 |---|---|---|
-| `mesh` | both | Envoy access logs through ALS and the LAL rules, over few agent segments |
+| `mesh` | both | what sidecars push: access logs through ALS and the LAL rules, and Envoy's metrics through the MAL rules; over few agent segments |
 | `otlp-analysis` | BanyanDB | OTLP traces analyzed by the TAL rules, with OTLP metrics |
 | `metrics-and-traces` | BanyanDB | OTLP metrics through the MAL rules, traces only stored; PromQL and TraceQL |
 | `cluster` | BanyanDB | two OAPs that find each other through a Kubernetes API and send metrics to one another; OTLP traces stored as Zipkin's, native ones sampled by half |
