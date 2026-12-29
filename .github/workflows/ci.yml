@@ -267,6 +267,10 @@ jobs:
       - name: Build native image
         run: make native-image
 
+      # No other test tells: TLS works without them, 70 times slower
+      - name: Check that TLS has the CPU's AES instructions
+        run: objdump -d --no-show-raw-insn oap-graalvm-native/target/oap-server | grep -m1 -wE 'v?aesenc|aese'
+
       - name: Locate distro tarball
         id: dist
         run: echo "path=$(ls oap-graalvm-native/target/oap-graalvm-native-*-native-dist.tar.gz)" >> "$GITHUB_OUTPUT"

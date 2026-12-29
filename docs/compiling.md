@@ -134,6 +134,10 @@ oap-native/
 The binary reads its configuration from the `config/` directory next to it, whatever the working directory, and from
 nothing else: without that directory it fails at once.
 
+It runs on CPUs with AVX2 and AES (Intel Haswell, AMD Zen, or later), or from ARMv8.1 with AES. `make native-image
+MVN_ARGS=-Dnative.march=<type>` compiles it for others; `native-image -march=list` prints the types. For one without AES
+instructions, TLS is about 70 times slower.
+
 ### Cross-Compiling for Linux on macOS
 
 If you are on macOS and need a Linux native binary (e.g., for Docker):

@@ -50,6 +50,29 @@
     </dependencies>
 
     <profiles>
+        <!-- GraalVM's default CPUs with AES instructions: without them TLS encrypts in Java code, 70 times slower -->
+        <profile>
+            <id>native-cpu-amd64</id>
+            <activation>
+                <os>
+                    <arch>amd64</arch>
+                </os>
+            </activation>
+            <properties>
+                <native.march>haswell</native.march>
+            </properties>
+        </profile>
+        <profile>
+            <id>native-cpu-arm64</id>
+            <activation>
+                <os>
+                    <arch>aarch64</arch>
+                </os>
+            </activation>
+            <properties>
+                <native.march>armv8.1-a+aes</native.march>
+            </properties>
+        </profile>
         <profile>
             <id>native</id>
             <build>
@@ -71,6 +94,7 @@
                                 <buildArg>-H:+ReportExceptionStackTraces</buildArg>
                                 <buildArg>-H:+AddAllCharsets</buildArg>
                                 <buildArg>--enable-url-protocols=https,http</buildArg>
+                                <buildArg>-march=${native.march}</buildArg>
                             </buildArgs>
                         </configuration>
                         <executions>
