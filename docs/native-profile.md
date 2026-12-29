@@ -208,15 +208,19 @@ and the reason:
 ```bash
 make record-profile SCENARIOS=$PWD/other-load OUT_DIR=$PWD/other-load/out BASE_PROFILE=<recorded profile>
 make profile-coverage PGO_PROFILE=<recorded profile> OTHER_LOAD=$PWD/other-load/out/oap.iprof
+make read-profile PGO_PROFILE=<recorded profile> OTHER_LOAD=$PWD/other-load/out/oap.iprof
 ```
 
 With `BASE_PROFILE` the gate at the end of the recording counts both, so it does not ask a few cases to cover everything. A
 benchmark or a copy of real traffic works too: run it against the instrumented image, which writes `default.iprof` into its
 working directory when it is stopped with `SIGTERM`.
 
-It prints the share of that load's calls that went to methods the profile knows, and the most called others. Less than
+`profile-coverage` prints the share of that load's calls that went to methods the profile knows, and the most called others. Less than
 99.5%, or a method of your own among them with one of 100,000 calls, fails: a case is missing. When the others are nearly
 all `com.oracle.svm.core` classes of a garbage collector, the two images were built with different ones.
+
+The second prints the conditions that went a way in that load which the recording never took, such as those behind a setting
+that no scenario has.
 
 ### Adding a Case
 

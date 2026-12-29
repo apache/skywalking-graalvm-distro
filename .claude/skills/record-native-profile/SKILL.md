@@ -287,12 +287,17 @@ its load test, its e2e cases, some of the distro's (`$DISTRO/test/e2e/cases`: a 
 
 ```bash
 make -C $DISTRO profile-coverage PGO_PROFILE=<recorded>[,<base>] OTHER_LOAD=<load's profile> [EXTENSION_JARS=...] [LIBS=...]
+make -C $DISTRO read-profile PGO_PROFILE=<recorded>[,<base>] OTHER_LOAD=<load's profile> [EXTENSION_JARS=... SOURCES=...] [LIBS=...]
 ```
 
-It prints the share of that load's calls whose methods the profile knows, and the most called ones it does not. **Below
+The first prints the share of that load's calls whose methods the profile knows, and the most called ones it does not. **Below
 99.5%, or with a hot method of the project's own among the unknown, a case is missing**: find what in that load calls it, and
 go back to step 3. Unknown methods that are nearly all `com.oracle.svm.core.g1` or `...genscavenge` mean that the two images
 have different garbage collectors.
+
+The second names the conditions that went a way in that load which no scenario ever took. It is the sharper of the two: all
+methods can be known, and a setting or a shape of data still missing. Judge each as in step 3. This is also the quickest
+way to find what a deployment does that nobody thought of when reading the code.
 
 ## 6. Build and check an image
 

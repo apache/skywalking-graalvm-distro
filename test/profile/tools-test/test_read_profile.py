@@ -123,6 +123,21 @@ class ReadProfileTest(unittest.TestCase):
         self.assertIn(" 0 conditions", " " + self.read("--in", "other")[1].strip())
         self.assertIn(" 0 conditions", " " + self.read("--min-runs", "100000")[1].strip())
 
+    def test_other_load_shows_the_ways_the_profile_never_saw(self):
+        other = profile(self.path("other.iprof"), {READ: 10_000, RULE: 2_000}, ways=[
+            (READ, 4, {7: 600, 9: 9_400}), (READ, 19, {40: 100, 42: 0}), (RULE, 20, {23: 1_990, 24: 10})])
+        code, text = self.read("--other-load", other)
+        self.assertEqual(code, 0, text)
+        self.assertIn("isReady: goes on 600 | to line 8 9,400; the profile: goes on 0 | to line 8 90,000", text)
+        self.assertIn("1 conditions on 1 lines", text)
+        self.assertIn("knows 95.04% of the 12,100 ways", text)
+        self.assertIn(" 0 conditions", " " + self.read("--other-load", other, "--min-taken", "1000")[1].strip())
+
+    def test_other_load_shows_what_the_profile_never_reached(self):
+        other = profile(self.path("other.iprof"), {READ: 10_000}, ways=[(READ, 19, {40: 100, 42: 9_900})])
+        self.iprof = profile(self.path("oap.iprof"), {READ: 90_000}, ways=[(READ, 4, {7: 0, 9: 90_000})])
+        self.assertIn("size: to line 12 100 | to line 14 9,900; the profile: never reached", self.read("--other-load", other)[1])
+
     def test_list_leaves_out_what_has_no_source_but_not_a_jar_of_the_projects_own(self):
         os.remove(self.path("source/src/main/java/org/example/Sample.java"))
         self.assertIn(" 0 conditions", " " + self.read()[1].strip())

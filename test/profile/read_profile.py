@@ -21,11 +21,14 @@ way the code that ran went, so that a case can be written for the way it never t
                              the data did not come to
   without --code             the conditions that ran --min-runs times and always went one way, those run most first.
                              --in <regular expression> takes the classes of one path
+  --other-load <iprof>       of a load nobody recorded for, the conditions that went --min-taken times a way the profiles
+                             never saw, and the share of all its ways that they know
 
 A condition is shown by its line, and by what it is made of: the calls, fields and strings before it. That is all there
 is for a class generated from a rule, whose source is in the generated jar, next to the class. The list has the classes
 that somebody wrote, the rules, and those of an --extension-jar, not what is generated from a protocol. It leaves out the
-gates of debugging and logging, equals and hashCode, and a side that only throws; --nulls adds the null checks.
+gates of debugging and logging, equals and hashCode, and a side that only throws; --nulls adds the null checks. This holds
+for both lists.
 
 The source is the one the image was made of: the distro's own copy where it replaces a class of upstream, which is said.
 --source names the source tree of a project's own code. An .iprof is JSON, its format is public:
@@ -288,27 +291,64 @@ def show(name, only, code, profile):
             print(f"               {note}")
 
 
-def one_sided(code, profile, wanted, least, nulls):
-    """The conditions that always went one way, by how often they ran."""
-    found = collections.defaultdict(list)
-    for (key, at), counts in profile.ways.items():
-        runs = sum(counts.values())
-        # A few of 100,000 are the start of the process, or a race
-        never = {way for way, count in counts.items() if count * 100_000 < runs and way >= 0}
-        if not key or runs < least or not never or not wanted.search(key[0]) or key[0] not in code.jars \
-                or not code.written(key[0]) or key[1][0] in ("equals", "hashCode"):
-            continue
-        method = code.methods(key[0]).get(key[1])
-        condition = method and method.conditions.get(at)
-        if not condition or GATES.search(condition.words) or never <= condition.throws or condition.null and not nulls:
-            continue
-        found[key[0], key[1][0], line_of(method, at)].append((runs, condition, ways(method, at, counts)))
-    for (name, method, line), conditions_ in sorted(found.items(), key=lambda item: -max(c[0] for c in item[1])):
+def judged(code, wanted, nulls, key, at):
+    """The condition, when it is one to list."""
+    if not key or not wanted.search(key[0]) or key[0] not in code.jars or not code.written(key[0]) \
+            or key[1][0] in ("equals", "hashCode"):
+        return None
+    method = code.methods(key[0]).get(key[1])
+    condition = method and method.conditions.get(at)
+    return condition if condition and not GATES.search(condition.words) and (nulls or not condition.null) else None
+
+
+def never(counts):
+    """The ways of a condition that were not taken. A few of 100,000 are the start of the process, or a race."""
+    runs = sum(counts.values())
+    return {way for way, count in counts.items() if count * 100_000 < runs and way >= 0}
+
+
+def listed(code, found):
+    """Prints what was found by line: a count to sort by, the condition, and what to say of it."""
+    lines = collections.defaultdict(list)
+    for (key, at), count, condition, text in found:
+        lines[key[0], key[1][0], line_of(code.methods(key[0])[key[1]], at)].append((count, condition, text))
+    for (name, method, line), conditions_ in sorted(lines.items(), key=lambda item: -max(c[0] for c in item[1])):
         print(f"{name}.{method}:{line}  {code.line(name, line)[:110]}")
-        for _, condition, taken in conditions_:
-            print(f"      {condition.words or 'condition'}{' null?' if condition.null else ''}: {taken}")
-    print(f"\n{sum(map(len, found.values())):,} conditions on {len(found):,} lines ran {least:,} times or more, always one way",
-          file=sys.stderr)
+        for _, condition, text in conditions_:
+            print(f"      {condition.words or 'condition'}{' null?' if condition.null else ''}: {text}")
+    return f"{sum(map(len, lines.values())):,} conditions on {len(lines):,} lines"
+
+
+def one_sided(code, profile, wanted, nulls, least):
+    """The conditions that always went one way, by how often they ran."""
+    found = []
+    for (key, at), counts in profile.ways.items():
+        if sum(counts.values()) >= least and never(counts):
+            condition = judged(code, wanted, nulls, key, at)
+            if condition and not never(counts) <= condition.throws:
+                found.append(((key, at), sum(counts.values()), condition,
+                              ways(code.methods(key[0])[key[1]], at, counts)))
+    print(f"\n{listed(code, found)} ran {least:,} times or more, always one way", file=sys.stderr)
+
+
+def not_taken(code, profile, other, wanted, nulls, least):
+    """The conditions that went a way in the other load that the profile never saw, by how often."""
+    found, all_, known = [], 0, 0
+    for (key, at), counts in other.ways.items():
+        seen = profile.ways.get((key, at), {})
+        new = {way for way in counts if way >= 0 and (way not in seen or way in never(seen))}
+        all_ += sum(counts.values())
+        known += sum(count for way, count in counts.items() if way not in new)
+        taken = sum(counts[way] for way in new)
+        # One of 100 is what lays the code out differently
+        if taken >= least and taken * 100 >= sum(counts.values()):
+            condition = judged(code, wanted, nulls, key, at)
+            if condition and not new <= condition.throws:
+                method = code.methods(key[0])[key[1]]
+                found.append(((key, at), taken, condition,
+                              f"{ways(method, at, counts)}; the profile: {ways(method, at, seen) if seen else 'never reached'}"))
+    print(f"\n{listed(code, found)} went {least:,} times or more a way the profile never saw; "
+          f"it knows {100 * known / max(all_, 1):.2f}% of the {all_:,} ways of that load", file=sys.stderr)
 
 
 def main():
@@ -318,6 +358,8 @@ def main():
     parser.add_argument("--in", dest="wanted", type=re.compile, default=re.compile(""), metavar="CLASSES",
                         help="those to list, a regular expression on the full name")
     parser.add_argument("--min-runs", type=int, default=50_000, help="(default 50000)")
+    parser.add_argument("--other-load", action="append", default=[], metavar="IPROF")
+    parser.add_argument("--min-taken", type=int, default=500, help="(default 500)")
     parser.add_argument("--nulls", action="store_true", help="list the null checks too")
     parser.add_argument("--libs", default=coverage.LIBS, help="the jars of the image (default those of the last build)")
     parser.add_argument("--extension-jar", action="append", default=[], help="a jar of the project's own")
@@ -336,8 +378,10 @@ def main():
             sys.exit(f"no class or method {asked} in the jars")
         for name in names:
             show(name, only, code, profile)
-    if not options.code:
-        one_sided(code, profile, options.wanted, options.min_runs, options.nulls)
+    if options.other_load:
+        not_taken(code, profile, Profile(options.other_load), options.wanted, options.nulls, options.min_taken)
+    elif not options.code:
+        one_sided(code, profile, options.wanted, options.nulls, options.min_runs)
 
 
 if __name__ == "__main__":
