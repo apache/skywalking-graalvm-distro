@@ -31,6 +31,11 @@
     <name>OAP GraalVM Native</name>
     <description>GraalVM native-image build: Feature class, substitutions, and metadata</description>
 
+    <properties>
+        <!-- Of an architecture without a profile below: any of its CPUs -->
+        <native.march>compatibility</native.march>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>org.apache.skywalking</groupId>
