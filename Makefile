@@ -103,7 +103,8 @@ VERIFY_RULES_PRECOMPILER_TESTS := PrecompilerTest,OalPassTest,ClasspathScansTest
 VERIFY_RULES_SERVER_TESTS := TALPrecompiledRuleTest,TalDSLManifestTest,OverlayRuleTest,MalCoordinatesLookupTest,OverlayLalRuleTest,LalRuntimeTypeParityTest,CompiledRuleActivationTest,BundledRuleCatalogParityTest
 
 .PHONY: all clean build init-submodules init-skywalking build-distro compile test javadoc dist info docker-up docker-down boot shutdown native-image native-image-macos native-dist trace-agent docker-native verify-rules \
-	native-image-instrumented docker-native-instrumented fetch-profile record-profile check-native-image profile-coverage test-profile
+	native-image-instrumented docker-native-instrumented fetch-profile record-profile check-native-image profile-coverage read-profile \
+	test-profile
 
 all: build
 
@@ -239,7 +240,16 @@ profile-coverage:
 		$(addprefix --extension-jar ,$(abspath $(subst $(comma), ,$(EXTENSION_JARS)))) \
 		$(or $(PGO_PROFILES),test/profile/target/profile/oap.iprof)
 
-# The tests of the coverage gate and of what a published profile is checked for: seconds, no Docker and no build
+# The same profiles over the code they were recorded from: which way each condition went in the methods CODE names, or of
+# all that ran often the ones that always went one way. CLASSES is a regular expression on the classes of these, SOURCES
+# the source trees of a project's own code
+read-profile:
+	@test/profile/read_profile.py $(addprefix --code ,$(subst $(comma), ,$(CODE))) $(if $(CLASSES),--in '$(CLASSES)') \
+		$(if $(LIBS),--libs $(abspath $(LIBS))) $(addprefix --source ,$(abspath $(subst $(comma), ,$(SOURCES)))) \
+		$(addprefix --extension-jar ,$(abspath $(subst $(comma), ,$(EXTENSION_JARS)))) \
+		$(or $(PGO_PROFILES),test/profile/target/profile/oap.iprof)
+
+# The tests of the tools that judge, read and check a profile: seconds, no Docker and no build
 test-profile:
 	python3 -B -m unittest discover -s test/profile/tools-test
 

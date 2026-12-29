@@ -271,20 +271,31 @@ def code_of(provider):
     return re.sub(r"(\.module|\.provider)?\.\w+$", "", provider)
 
 
-def read_calls(profile, calls):
-    """Adds the calls of every method, over all callers, to calls[class][method, descriptor]."""
+def load(profile):
+    """The profile, and by id each method as its class and (name, descriptor)."""
     with reading(profile), open(profile) as source:
         data = json.load(source)
         types = {t["id"]: t["name"] for t in data["types"]}
     written = {i: PRIMITIVES.get(name) or (name if name.startswith("[") else f"L{name};").replace(".", "/")
                for i, name in types.items()}
     # A signature is the class, the return type and the parameter types
-    methods = {m["id"]: (types.get(m["signature"][0], ""), (m["name"], "(%s)%s" % (
+    return data, types, {m["id"]: (types.get(m["signature"][0], ""), (m["name"], "(%s)%s" % (
         "".join(written.get(i, "?") for i in m["signature"][2:]), written.get(m["signature"][1], "?"))))
         for m in data["methods"]}
+
+
+def place(record, methods):
+    """The method a record of the profile is of, and the bytecode index in it."""
+    # "ctx" is the call path, "method:bci<caller:bci<...": the first is the method itself
+    method, bci = record["ctx"].split("<", 1)[0].split(":", 1)
+    return methods.get(int(method)), int(bci)
+
+
+def read_calls(profile, calls):
+    """Adds the calls of every method, over all callers, to calls[class][method, descriptor]."""
+    data, _, methods = load(profile)
     for call in data["callCountProfiles"]:
-        # "ctx" is the call path, "method:bci<caller:bci<...": the first is the method called
-        method = methods.get(int(call["ctx"].split("<", 1)[0].split(":", 1)[0]))
+        method, _ = place(call, methods)
         if method and call["records"] and call["records"][0]:
             calls[method[0]][method[1]] += call["records"][0]
 

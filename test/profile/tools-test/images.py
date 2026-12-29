@@ -28,9 +28,10 @@ STREAM = "Lio/grpc/stub/StreamObserver;"
 PRIMITIVES = {"V": "void", "I": "int", "J": "long", "Z": "boolean"}
 
 
-def method(name, descriptor="()V", annotation=None, returns=None, access=0x0001):
-    """returns: the string, or with a leading / the class, the method begins with loading."""
-    return name, descriptor, annotation, returns, access
+def method(name, descriptor="()V", annotation=None, returns=None, access=0x0001, code=(), lines=()):
+    """returns: the string, or with a leading / the class, the method begins with loading. code instead: hexadecimal
+    instructions, ("call", name, descriptor) and ("text", string); lines: pairs of a bytecode index and a line."""
+    return name, descriptor, annotation, returns, access, code, lines
 
 
 def class_file(name, parent="java.lang.Object", interfaces=(), methods=(), access=0x0021):
@@ -38,7 +39,8 @@ def class_file(name, parent="java.lang.Object", interfaces=(), methods=(), acces
 
     def add(tag, value):
         if (tag, value) not in index:
-            data = struct.pack(">H", len(value)) + value.encode() if tag == 1 else struct.pack(">H", add(1, value))
+            data = struct.pack(">H", len(value)) + value.encode() if tag == 1 else \
+                struct.pack(">HH", *value) if tag in (10, 12) else struct.pack(">H", add(1, value))
             pool.append(bytes([tag]) + data)
             index[tag, value] = len(pool)
         return index[tag, value]
@@ -49,10 +51,22 @@ def class_file(name, parent="java.lang.Object", interfaces=(), methods=(), acces
     def attribute(attribute_name, data):
         return struct.pack(">HI", add(1, attribute_name), len(data)) + data
 
+    def assembled(item):
+        if isinstance(item, str):
+            return bytes.fromhex(item)
+        if item[0] == "text":
+            return b"\x13" + struct.pack(">H", add(8, item[1]))
+        return b"\xb6" + struct.pack(">H", add(10, (owner(name), add(12, (add(1, item[1]), add(1, item[2]))))))
+
     body = struct.pack(">HHHH", access, owner(name), owner(parent), len(interfaces))
     body += b"".join(struct.pack(">H", owner(i)) for i in interfaces) + struct.pack(">HH", 0, len(methods))
-    for method_name, descriptor, annotation, returns, method_access in methods:
+    for method_name, descriptor, annotation, returns, method_access, instructions, lines in methods:
         attributes = []
+        if instructions:
+            code = b"".join(assembled(item) for item in instructions)
+            table = struct.pack(">H", len(lines)) + b"".join(struct.pack(">HH", *pair) for pair in lines)
+            attributes.append(attribute("Code", struct.pack(">HHI", 2, 2, len(code)) + code + struct.pack(">HH", 0, 1)
+                                        + attribute("LineNumberTable", table)))
         if returns:
             constant = owner(returns[1:]) if returns.startswith("/") else add(8, returns)
             # aload_0 before it in a constructor, then ldc_w and return
@@ -76,8 +90,9 @@ def jar(path, classes=None, files=None):
     return path
 
 
-def profile(path, calls):
-    """calls: "class.method(descriptor)" -> how often."""
+def profile(path, calls, ways=(), met=()):
+    """calls: "class.method(descriptor)" -> how often. ways and met: that method, a bytecode index, and there the bytecode
+    index it went to or the class it met -> how often."""
     types, methods, counts = {}, [], []
 
     def type_id(name):
@@ -97,8 +112,17 @@ def profile(path, calls):
         methods.append({"id": number, "name": name, "signature": signature})
         counts.append({"ctx": f"{number}:3<999:1", "records": [count]})
     with open(path, "w") as out:
-        json.dump({"types": [{"id": i, "name": n} for n, i in types.items()], "methods": methods,
-                   "callCountProfiles": counts}, out)
+        numbers = {called: number for number, called in enumerate(calls, 1)}
+        json.dump({
+            "conditionalProfiles": [
+                {"ctx": f"{numbers[called]}:{at}<999:1",
+                 "records": [n for i, (to, count) in enumerate(counts_.items()) for n in (to, i, count)]}
+                for called, at, counts_ in ways],
+            "virtualInvokeProfiles": [
+                {"ctx": f"{numbers[called]}:{at}", "records": [n for t, count in counts_.items() for n in (type_id(t), count)]}
+                for called, at, counts_ in met],
+            "types": [{"id": i, "name": n} for n, i in types.items()], "methods": methods,
+            "callCountProfiles": counts}, out)
     return path
 
 

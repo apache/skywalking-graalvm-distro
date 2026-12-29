@@ -1,6 +1,6 @@
 ---
 name: record-native-profile
-description: Decide which profile (.iprof) a native OAP image is optimized with (PGO), and record one - in the SkyWalking GraalVM distro or in a project that builds its own image from it, with its own rules, modules or storage. Checks what a profile covers, writes the missing cases, records in scenarios, builds and checks an image, and publishes the profile to a registry. Use when an image is to be built with a profile, after rules or receivers were added, after an upstream sync or a move of the distro submodule, on a GraalVM bump, or when asked about profile coverage.
+description: Decide which profile (.iprof) a native OAP image is optimized with (PGO), and record one - in the SkyWalking GraalVM distro or in a project that builds its own image from it, with its own rules, modules or storage. Checks what a profile covers, reads the code on the hot paths against it, writes the missing cases, records in scenarios, builds and checks an image, and publishes the profile to a registry. Use when an image is to be built with a profile, after rules or receivers were added, after an upstream sync or a move of the distro submodule, on a GraalVM bump, or when asked about profile coverage.
 ---
 
 # Record the Native Image's Profile
@@ -67,7 +67,7 @@ names carry the rule's line. Compare its `submodule=` with `git -C $DISTRO/skywa
 Tell the user which way you take and why, with the table the check printed. **What it names is the list of cases to
 write.** From here on the order is fixed:
 
-1. write or extend the cases (step 3)
+1. read the code, and write or extend the cases (step 3)
 2. record (step 4)
 3. the coverage gate passes (step 5)
 4. only then build an optimized image (step 6) or publish the profile (step 7)
@@ -78,9 +78,76 @@ In the distro a case goes to `test/profile/cases` and its traffic into a scenari
 `everything` if no other fits. Another project has a scenario directory of its own, with the same layout; never edit the
 distro's files from a project that has it as a submodule.
 
-Read the code before you write: the rule's `filter` and `layer`, the handler's route, parameters and body, what the
-handler does with a normal request and what makes it return early. A case that only reaches the early return covers
-nothing, even if the gate counts its call.
+### Read the code first
+
+**The code decides what a case has to be.** A profile is a record of which way every condition went, so a case is designed
+from the decisions on a hot path, not from a list of features. The gate only says that a class ran. A receiver whose data
+all has one shape passes it, and the compiler takes every other shape for code that never runs.
+
+Read each hot path from its entry to the storage or the answer: in full for the project's own code and for whatever the
+gate named, for the rest at least the code that is new since the last recording.
+
+| Hot path | Start at | Follow it to |
+|---|---|---|
+| 1. ingest | the handler of the protocol (`server-receiver-plugin/*`, `server-fetcher-plugin/*`) and its `analyzer/*` | `SourceReceiver.receive`, `MeterSystem` |
+| 2. script engines | the rule, then the class generated from it: its source is next to it in `precompiler-*-generated.jar` | the helpers it calls: `*RuntimeHelper`, `SampleFamily`, `core/dsl`, the functions in `core/analysis/meter/function` |
+| 3. aggregation | the dispatcher or `MeterSystem`, then `core/analysis/worker` | `core/remote`, `MetricsPersistentWorker`, `core/analysis/metrics` |
+| 4. persistence | `PersistenceTimer`, `IBatchDAO` | the storage plugin's converters and bulk processors, `library-*-client` |
+| 5. queries | the resolver or HTTP handler | `core/query`, the storage's `*QueryDAO`, how the answer is written |
+
+Read the code the image has. The distro replaces classes of upstream with copies of the same name, and runs the rules as
+compiled classes, so upstream's file may not be the one. These are replaced, in `oap-libs-for-graalvm` and
+`oap-graalvm-server`:
+
+```bash
+cd $DISTRO
+classes() { sed 's#.*/src/main/java/##' | sort -u; }
+comm -12 <(git ls-files 'oap-libs-for-graalvm/*.java' 'oap-graalvm-server/src/main/*.java' | classes) \
+         <(git -C skywalking ls-files '*/src/main/java/*.java' | classes)
+```
+
+At every condition, switch and call of an interface on the way, ask **what decides it**. That says where the case goes:
+
+| Decided by | For example | Goes into |
+|---|---|---|
+| the shape of the data | a number sent as integer or double, the protocol, a gateway instead of a sidecar, an attribute that is there or not | the data of a case or the `Traffic` class |
+| a setting | the sample rate, how indices are cut | `compose.yml` of a scenario |
+| a provider or an SPI | the storage, the analyzers in use | `STORAGES`, `compose.yml` |
+| the state | the first time a service is seen and every time after, a cache hit, a full batch, the next minute, another node | names that repeat, the rate, `DURATION`, the scenario `cluster` |
+| the question | the step, the order, a condition given or left out | a query |
+| a failure | null, a malformed input, a full queue | nowhere, or a few percent |
+
+Then ask the profile which way it went, of the last recording or of `PGO_PROFILE`:
+
+```bash
+make -C $DISTRO read-profile CODE=<class>.<method>,<class>     # each condition of this code, with its counts
+make -C $DISTRO read-profile CLASSES='\.server\.receiver\.'     # what ran often and always went one way, in these classes
+```
+
+For the project's own code add `EXTENSION_JARS=<jar> SOURCES=<its source tree>`, for an image it assembles itself `LIBS`.
+
+```
+  405      if (sum.getIsMonotonic()) {
+               getSum getIsMonotonic: goes on 477,248 | to line 419 0
+```
+
+Here no sum ever went down, and what begins at line 419 is cold. Judge each condition that went one way:
+
+- **Production goes the other way too**: write the case. What senders really send is in the protocol's `.proto` file, in
+  their SDK, and in upstream's test samples.
+- **Both ways ran, but not as in production**: an error that is half of the calls, a cache that never hits. Change the
+  weight, the names or the rate, not the case.
+- **A call `met` one class where deployments have several**: a case for the others.
+- **Only a failure goes there, or a value nobody sets**: leave it. Most of the list is this.
+
+Behind a way that was never taken there is more code, shown as `never reached` or `called 0`: read on there, a case has to
+take its conditions both ways as well. Early returns are such conditions: a request the handler turns away at once is
+called, passes the gate, and covers nothing.
+
+**A case is done when its line has the count**, not when the gate passes: record its scenario, and look at the same lines
+again. Write down for the user which conditions you left one-sided on a hot path, and why.
+
+### Write the case
 
 Take a case from upstream before you make one up: `skywalking/oap-server/analyzer/*/src/test/resources/scripts` (rule
 samples), `skywalking/test/e2e-v2/cases` (requests and scenarios). For a rule or a receiver of the project's own, take
@@ -121,8 +188,10 @@ the names the report prints (`fleet_L2_.*`), so its own profile is checked, not 
 reason: a deployment whose settings or mix differ, not one more receiver. Its directory's name is the name of its files, so
 give it one no other scenario has.
 
-The gate finds code that never ran. It does not see a **setting that switches a hot path** when both ways are the same
-class, or a **shape of data** a rule branches on. Upstream's e2e cases show those. List what they use and nothing here does:
+### Compare with upstream's tests
+
+Reading can miss a setting that is decided far from the hot path, or a word of the query language. Upstream's e2e cases show
+those. List what they use and nothing here does:
 
 ```bash
 cd $DISTRO
@@ -266,11 +335,12 @@ Everything above holds here too, with `DISTRO=.` and without the variables in br
   storage plugin. A sync that only bumps versions does not need one.
 - **After a rule file, a module or a query API was added** here, and **on a GraalVM bump**.
 
-After a sync, run the two comparisons of step 3 as well: a new setting or MQE function is not in the gate's report. Step 2
-tells the rest; what changed since the recording is
+After a sync, run the two comparisons of step 3 as well: a new setting or MQE function is not in the gate's report. Then read
+the code on the hot paths that changed, as in step 3: a new condition in a class that already ran is in no report either.
+Step 2 tells the rest; what changed since the recording is
 
 ```bash
-git -C skywalking diff --stat <recorded submodule commit> HEAD -- oap-server/server-starter/src/main/resources oap-server/analyzer oap-server/server-receiver-plugin oap-server/server-query-plugin
+git -C skywalking diff --stat <recorded submodule commit> HEAD -- oap-server/server-starter/src/main/resources oap-server/analyzer oap-server/server-receiver-plugin oap-server/server-query-plugin oap-server/server-core oap-server/server-storage-plugin
 ```
 
 Record always in full, all scenarios: others build with this profile. A sample upstream lacks is worth

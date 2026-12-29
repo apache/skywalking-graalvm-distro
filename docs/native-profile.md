@@ -168,7 +168,35 @@ nor listed with a reason in `test/profile/known-gaps.txt`, and on an entry there
 classes of a zone share a short name, each is named `<name> of <class>`. The classes judged are the ones of the last build
 here; `LIBS=<directory>` names the jars of another one, which have to be all the jars of an image.
 
-`make test-profile` tests the gate, and the checks of a profile before it is published, on small made-up jars.
+`make test-profile` tests the gate, the reader below, and the checks of a profile before it is published, on small made-up
+jars.
+
+### Reading the Profile
+
+The gate knows that a class ran, not which way. A receiver whose data all has the same shape passes it, and the compiler
+takes the code for every other shape for cold. An `.iprof` has the count of each way of a condition, and
+`make read-profile` lays them over the source:
+
+```bash
+make read-profile CODE=OpenTelemetryMetricRequestProcessor.adaptMetrics   # a method or a class, several by commas
+make read-profile CLASSES='\.server\.receiver\.'                          # conditions that always went one way
+```
+
+```
+  405      if (sum.getIsMonotonic()) {
+               getSum getIsMonotonic: goes on 477,248 | to line 419 0
+```
+
+All sums only grew: what line 419 does with the others is cold, though the receiver, its rules and its storage are covered.
+A condition is shown by its line and by the calls, fields and strings it is made of, which is all there is for a class
+generated from a rule. The source is the one the image has, so where this repository replaces a class of upstream it is the
+copy here. `PGO_PROFILE`, `LIBS` and `EXTENSION_JARS` are those of the gate, `SOURCES` the source trees of your own code. The
+[format](https://www.graalvm.org/latest/reference-manual/native-image/optimizations-and-performance/PGO/iprof-file-format/)
+is public.
+
+Most conditions that went one way only guard against failures and stay so. The others are what cases are designed from: read
+the code of a hot path from its entry to the storage, and for each decision on it send what goes either way in production,
+about as often. The skill has the procedure.
 
 ### A Load That Was Not Recorded
 
@@ -202,6 +230,7 @@ all `com.oracle.svm.core` classes of a garbage collector, the two images were bu
 | a receiver | a `Traffic` class; its name goes into `TRAFFIC` |
 | an OAL metric whose dispatcher ran | the value its `filter` asks for, in the traffic that has the source |
 | a DAO method | a query that reaches it: look for its callers |
+| a way of a condition, seen with `make read-profile` | what decides it: the shape of the data, a setting of the scenario, or the state, such as names that repeat |
 
 A **query API** needs a request per handler method, with parameters that find data, so its traffic must run in the same
 scenario. Variables such as `${service}` are filled with what the OAP has (`HttpQueries` lists them); `${duration}` is a
@@ -349,8 +378,9 @@ repository on GHCR. `localhost:<port>` is spoken to over plain HTTP, to try it o
 
 ### The Skill
 
-`.claude/skills/record-native-profile` is the procedure for an AI agent: it decides between the three ways above, finds
-the cases that are missing and writes them. Link it into your project, so that it follows the submodule:
+`.claude/skills/record-native-profile` is the procedure for an AI agent: it decides between the three ways above, reads the
+code of the hot paths, yours too, against the profile, and writes the cases that are missing. Link it into your project, so
+that it follows the submodule:
 
 ```bash
 mkdir -p .claude/skills
