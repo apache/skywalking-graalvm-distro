@@ -192,9 +192,7 @@ verify-rules:
 # Build native image (requires GraalVM JDK)
 native-image: compile
 	$(MVN) package -pl oap-graalvm-native -Pnative -DskipTests $(HOST_MVN_ARGS) $(NATIVE_MVN_ARGS)
-	@for p in $(PGO_PROFILES); do sed -n 's/^reference=//p' "$$p.properties" 2>/dev/null | grep . || \
-		echo "local@sha256:$$( (sha256sum "$$p" 2>/dev/null || shasum -a 256 "$$p") | cut -d' ' -f1)"; done | paste -sd, - | grep . > $(BUILT_PROFILE) || \
-		echo none > $(BUILT_PROFILE)
+	@$(if $(PGO_PROFILES),test/profile/registry.sh names $(PGO_PROFILES),echo none) > $(BUILT_PROFILE)
 	@echo "native profile: $$(cat $(BUILT_PROFILE))"
 
 # The image that records a profile: slower, and it writes default.iprof when it stops (or where
@@ -204,10 +202,12 @@ native-image-instrumented: compile
 	@echo instrumented > $(BUILT_PROFILE)
 
 docker-native-instrumented:
-	docker build -f docker/Dockerfile.native \
-		--build-arg DIST=$$(ls oap-graalvm-native/target/oap-graalvm-native-*-native-dist.tar.gz) \
-		--label $(PROFILE_LABEL).commit="$$(git describe --always --abbrev=40 --match=NONE --dirty)" \
-		--label $(PROFILE_LABEL).submodule="$$(git -C skywalking rev-parse HEAD)" \
+	dist=$$(ls oap-graalvm-native/target/oap-graalvm-native-*-native-dist.tar.gz) && \
+	commit=$$(git describe --always --abbrev=40 --match=NONE --dirty) && \
+	submodule=$$(git -C skywalking rev-parse HEAD) && docker build -f docker/Dockerfile.native \
+		--build-arg DIST=$$dist \
+		--label $(PROFILE_LABEL).commit=$$commit \
+		--label $(PROFILE_LABEL).submodule=$$submodule \
 		--label $(PROFILE_LABEL).graalvm="$(GRAAL_HOME_VERSION)" \
 		-t $(DOCKER_IMAGE):instrumented .
 
@@ -258,8 +258,8 @@ trace-agent: build-distro docker-up
 
 # Build Docker image with native binary (requires prior: make native-image)
 docker-native:
-	docker build -f docker/Dockerfile.native \
-		--build-arg DIST=$$(ls oap-graalvm-native/target/oap-graalvm-native-*-native-dist.tar.gz) \
+	dist=$$(ls oap-graalvm-native/target/oap-graalvm-native-*-native-dist.tar.gz) && docker build -f docker/Dockerfile.native \
+		--build-arg DIST=$$dist \
 		--label $(PROFILE_LABEL)="$$(cat $(BUILT_PROFILE) 2>/dev/null || echo none)" \
 		-t $(DOCKER_IMAGE) .
 

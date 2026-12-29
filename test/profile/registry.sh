@@ -19,6 +19,7 @@
 #
 #   registry.sh pull <dir> [tag]     fetch and unpack a profile (default: latest), print and record what it resolved
 #   registry.sh push <dir>           push <dir>/oap.iprof.zst straight to the registry (needs write access to it)
+#   registry.sh names <file>...      what builds record of profiles: where each was pulled from, or its digest
 #   registry.sh publish <dir>        apache/skywalking-graalvm-distro only: hand the profile to its workflow, which may
 #                                    push, through a draft release
 #
@@ -48,6 +49,8 @@ LAYER_TYPE=$ARTIFACT_TYPE+zstd
 MANIFEST_TYPE=application/vnd.oci.image.manifest.v1+json
 ANNOTATIONS=org.apache.skywalking.$ARTIFACT
 TIMESTAMP='^[0-9]{8}T[0-9]{6}Z$'
+WORK=
+trap '[ -z "$WORK" ] || rm -rf "$WORK"' EXIT
 
 fail() {
     echo "registry.sh: $*" >&2
@@ -77,30 +80,32 @@ login() {
 }
 
 pull() {
-    local dir=$1 tag=${2:-latest} work manifest blob timestamp
+    local dir=$1 tag=${2:-latest} manifest found blob timestamp sha
     mkdir -p "$dir"
-    work=$(mktemp -d)
-    trap 'rm -rf "$work"' RETURN
+    WORK=$(mktemp -d)
     login pull
-    manifest=$work/manifest.json
+    manifest=$WORK/manifest.json
     curl -fsSL "${AUTH[@]}" -H "Accept: $MANIFEST_TYPE" -o "$manifest" "$API/manifests/$tag" ||
         fail "no profile $REPOSITORY:$tag"
     # What the tag stands for right now; a build that names this timestamp gets the same profile again
-    read -r timestamp blob < <(python3 - "$manifest" "$ANNOTATIONS" "$LAYER_TYPE" <<'PY'
+    found=$(python3 - "$manifest" "$ANNOTATIONS" "$LAYER_TYPE" 2>/dev/null <<'PY'
 import json, sys
 manifest = json.load(open(sys.argv[1]))
 layers = [l for l in manifest["layers"] if l["mediaType"] == sys.argv[3]]
 print(manifest["annotations"][sys.argv[2] + ".timestamp"], layers[0]["digest"])
 PY
-    )
+    ) || fail "$REPOSITORY:$tag is not a native profile"
+    read -r timestamp blob <<<"$found"
     [[ $timestamp =~ $TIMESTAMP && $blob =~ ^sha256:[0-9a-f]{64}$ ]] || fail "$REPOSITORY:$tag is not a native profile"
-    curl -fsSL "${AUTH[@]}" -o "$work/oap.iprof.zst" "$API/blobs/$blob"
-    [ "sha256:$(digest "$work/oap.iprof.zst")" = "$blob" ] || fail "the profile does not match $blob"
-    zstd -q -d -f "$work/oap.iprof.zst" -o "$dir/oap.iprof"
+    curl -fsSL "${AUTH[@]}" -o "$WORK/oap.iprof.zst" "$API/blobs/$blob"
+    sha=$(digest "$WORK/oap.iprof.zst")
+    [ "sha256:$sha" = "$blob" ] || fail "the profile does not match $blob"
+    zstd -q -d -f "$WORK/oap.iprof.zst" -o "$dir/oap.iprof"
     # Kept, so that a profile can be published again
-    mv "$work/oap.iprof.zst" "$dir/"
+    mv "$WORK/oap.iprof.zst" "$dir/"
+    sha=$(digest "$manifest")
     {
-        echo "reference=$REPOSITORY:$timestamp@sha256:$(digest "$manifest")"
+        echo "reference=$REPOSITORY:$timestamp@sha256:$sha"
         python3 - "$manifest" "$ANNOTATIONS." <<'PY'
 import json, sys
 for key, value in sorted(json.load(open(sys.argv[1]))["annotations"].items()):
@@ -144,16 +149,15 @@ print("callCountProfiles" in json.load(sys.stdin))')" = True ] || fail "$dir/oap
 }
 
 push() {
-    local dir=$1 work timestamp tag sha
+    local dir=$1 timestamp tag sha
     check "$dir"
     timestamp=$(property "$dir/oap.iprof.properties" timestamp)
-    work=$(mktemp -d)
-    trap 'rm -rf "$work"' RETURN
+    WORK=$(mktemp -d)
     login pull,push
-    printf '{}' >"$work/config.json"
-    upload "$work/config.json"
+    printf '{}' >"$WORK/config.json"
+    upload "$WORK/config.json"
     upload "$dir/oap.iprof.zst"
-    python3 - "$dir" "$ANNOTATIONS" "$ARTIFACT_TYPE" "$LAYER_TYPE" "$MANIFEST_TYPE" "$SOURCE" >"$work/manifest.json" <<'PY'
+    python3 - "$dir" "$ANNOTATIONS" "$ARTIFACT_TYPE" "$LAYER_TYPE" "$MANIFEST_TYPE" "$SOURCE" >"$WORK/manifest.json" <<'PY'
 import datetime, hashlib, json, os, sys
 directory, prefix, artifact_type, layer_type, manifest_type, source = sys.argv[1:]
 layer = os.path.join(directory, "oap.iprof.zst")
@@ -174,34 +178,47 @@ print(json.dumps({
                 "annotations": {"org.opencontainers.image.title": "oap.iprof.zst"}}],
     "annotations": annotations}, indent=2, sort_keys=True))
 PY
-    sha=$(digest "$work/manifest.json")
+    sha=$(digest "$WORK/manifest.json")
     # `latest` last: it never names a profile whose own tag is missing
     for tag in "$timestamp" latest; do
-        curl -fsS "${AUTH[@]}" -X PUT -H "Content-Type: $MANIFEST_TYPE" --data-binary @"$work/manifest.json" \
+        curl -fsS "${AUTH[@]}" -X PUT -H "Content-Type: $MANIFEST_TYPE" --data-binary @"$WORK/manifest.json" \
             -o /dev/null "$API/manifests/$tag"
         echo "pushed $REPOSITORY:$tag@sha256:$sha"
     done
 }
 
 publish() {
-    local dir=$1 release
+    local dir=$1 release sha
     check "$dir"
     [[ $(property "$dir/oap.iprof.properties" commit) =~ ^[0-9a-f]{40}$ ]] ||
         fail "the profile was recorded from uncommitted changes, or does not say from which commit"
     release=$ARTIFACT-$(property "$dir/oap.iprof.properties" timestamp)
+    sha=$(digest "$dir/oap.iprof.zst")
     # A draft is seen only by those who can write to the repository, and makes no git tag
     gh release create "$release" --repo "$GITHUB_REPO" --draft --title "$release" \
         --notes "Handed to the workflow $WORKFLOW, which deletes this draft." \
         "$dir/oap.iprof.zst" "$dir/oap.iprof.properties"
     gh workflow run "$WORKFLOW" --repo "$GITHUB_REPO" \
-        -f release="$release" -f sha256="$(digest "$dir/oap.iprof.zst")"
+        -f release="$release" -f sha256="$sha"
     echo "the workflow pushes it: gh run list --repo $GITHUB_REPO --workflow $WORKFLOW"
 }
 
-[ $# -ge 2 ] || fail "usage: registry.sh pull <dir> [tag] | push <dir> | publish <dir>"
+# What builds record of these profiles: where each was fetched from, or its digest
+names() {
+    local file name all=
+    for file in "$@"; do
+        name=
+        [ ! -f "$file.properties" ] || name=$(property "$file.properties" reference)
+        [ -n "$name" ] || name=local@sha256:$(digest "$file")
+        all=${all:+$all,}$name
+    done
+    echo "$all"
+}
+
+[ $# -ge 2 ] || fail "usage: registry.sh pull <dir> [tag] | push <dir> | publish <dir> | names <file>..."
 command=$1
 shift
 case $command in
-    pull | push | publish) "$command" "$@" ;;
+    pull | push | publish | names) "$command" "$@" ;;
     *) fail "unknown command $command" ;;
 esac

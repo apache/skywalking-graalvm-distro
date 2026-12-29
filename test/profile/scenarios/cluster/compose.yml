@@ -19,8 +19,8 @@ x-node: &node
   # A pod knows its uid from an environment variable, this one from the file pods.sh wrote
   entrypoint:
     - /bin/sh
-    - -c
-    - export SKYWALKING_COLLECTOR_UID=$$(cat /kubernetes/$$HOSTNAME.uid); exec ./oap-server -Dlog4j2.configurationFile=config/log4j2.xml $$JAVA_OPTS
+    - -ec
+    - SKYWALKING_COLLECTOR_UID=$$(cat /kubernetes/$$HOSTNAME.uid); export SKYWALKING_COLLECTOR_UID; exec ./oap-server -Dlog4j2.configurationFile=config/log4j2.xml $$JAVA_OPTS
   volumes:
     - kubernetes:/kubernetes
   depends_on:

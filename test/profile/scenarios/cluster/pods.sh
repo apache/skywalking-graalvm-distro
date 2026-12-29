@@ -19,11 +19,12 @@
 export KUBECONFIG=/kubernetes/kubeconfig.yaml
 sed 's/127\.0\.0\.1/kubernetes/' /kubernetes/admin.yaml >$KUBECONFIG
 kubectl create clusterrolebinding oap --clusterrole=view --serviceaccount=default:default
+token=$(kubectl create token default)
 cat >/kubernetes/oap.yaml <<END
 apiVersion: v1
 kind: Config
 clusters: [{name: kubernetes, cluster: {server: "https://kubernetes:6443", insecure-skip-tls-verify: true}}]
-users: [{name: oap, user: {token: $(kubectl create token default)}}]
+users: [{name: oap, user: {token: $token}}]
 contexts: [{name: oap, context: {cluster: kubernetes, user: oap, namespace: default}}]
 current-context: oap
 END

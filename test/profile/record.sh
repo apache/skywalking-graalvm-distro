@@ -56,7 +56,8 @@ export OAP_IMAGE=${OAP_IMAGE:-skywalking-oap-native:instrumented}
 export COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-native-profile-$$}
 export OAP_CPUSET=${OAP_CPUSET:-} STORAGE_CPUSET=${STORAGE_CPUSET:-} LOAD_CPUSET=${LOAD_CPUSET:-}
 # The images the e2e tests pin
-eval "$(grep -E '^SW_(BANYANDB|AI_SESSIONIZER)_COMMIT=[0-9a-f]+$' "$ROOT/test/e2e/script/env")"
+commits=$(grep -E '^SW_(BANYANDB|AI_SESSIONIZER)_COMMIT=[0-9a-f]+$' "$ROOT/test/e2e/script/env")
+eval "$commits"
 export SW_BANYANDB_COMMIT SW_AI_SESSIONIZER_COMMIT
 
 log() { echo "[$(date -u +%H:%M:%S)] $*"; }
@@ -66,30 +67,57 @@ fail() {
     exit 1
 }
 
-# The paths of a comma separated list, absolute; fails on one that does not exist
-paths() {
-    local path
-    for path in ${1//,/ }; do
-        [[ $path = /* ]] || path=$CALLED_FROM/$path
-        [ -e "$path" ] || fail "no such file or directory: $path"
-        echo "$path"
+# These two set a variable: a failure in $(...) would be lost wherever it is not the whole of an assignment
+# FOUND: the path, absolute; fails when there is nothing
+find_path() {
+    FOUND=$1
+    [[ $FOUND = /* ]] || FOUND=$CALLED_FROM/$FOUND
+    [ -e "$FOUND" ] || fail "no such file or directory: $FOUND"
+}
+
+# PATHS: those of a comma separated list
+find_paths() {
+    local path list
+    PATHS=()
+    # Never empty: bash 3.2 (macOS) takes an empty array for an unset variable
+    IFS=, read -ra list <<<"$1,"
+    for path in "${list[@]}"; do
+        [ -z "$path" ] || { find_path "$path"; PATHS+=("$FOUND"); }
     done
 }
 
 [ "$MODE" = record ] || [ "$MODE" = check ] || fail "unknown mode $MODE: record (the default) or check"
 OUT=${OUT_DIR:-$PWD/target/$([ "$MODE" = record ] && echo profile || echo check)}
 [[ $OUT = /* ]] || OUT=$CALLED_FROM/$OUT
-# All paths are looked up now: a wrong one should not wait for the end of the recording
+# Everything named is looked up now: a wrong name should not wait for the end of the recording
 DIRS=()
-for scenario in $(tr , ' ' <<<"${SCENARIOS:-mesh,otlp-analysis,metrics-and-traces,cluster,everything,e2e}"); do
+IFS=, read -ra scenarios <<<"${SCENARIOS:-mesh,otlp-analysis,metrics-and-traces,cluster,everything,e2e}"
+for scenario in "${scenarios[@]}"; do
+    [ -n "$scenario" ] || continue
     [ ! -d "scenarios/$scenario" ] || scenario=$PWD/scenarios/$scenario
-    DIRS+=("$(paths "$scenario")")
+    find_path "$scenario"
+    DIRS+=("$FOUND")
+    if [ ! -f "$FOUND/e2e-cases.txt" ]; then
+        [ -f "$FOUND/scenario.env" ] || fail "no scenario.env or e2e-cases.txt in $FOUND"
+    elif [ "$MODE" = record ]; then
+        for command in e2e yq swctl; do
+            command -v "$command" >/dev/null || fail "no $command on the PATH, which $FOUND/e2e-cases.txt needs"
+        done
+        while read -r case _; do
+            [[ -z $case || $case = \#* ]] || [ -f "$FOUND/$case/e2e.yaml" ] ||
+                fail "no such file or directory: $FOUND/$case/e2e.yaml"
+        done <"$FOUND/e2e-cases.txt"
+    fi
 done
-COVERAGE=()
-[ -z "${LIBS:-}" ] || COVERAGE+=(--libs "$(paths "$LIBS")")
-for path in $(paths "${EXTENSION_JARS:-}"); do COVERAGE+=(--extension-jar "$path"); done
-for path in $(paths "${KNOWN_GAPS:-}"); do COVERAGE+=(--gaps "$path"); done
-BASES=$(paths "${BASE_PROFILE:-}")
+[ ${#DIRS[@]} -gt 0 ] || fail "SCENARIOS names none"
+COVERAGE=(./coverage.py)
+[ -z "${LIBS:-}" ] || { find_path "$LIBS"; COVERAGE+=(--libs "$FOUND"); }
+find_paths "${EXTENSION_JARS:-}"
+for path in ${PATHS[@]+"${PATHS[@]}"}; do COVERAGE+=(--extension-jar "$path"); done
+find_paths "${KNOWN_GAPS:-}"
+for path in ${PATHS[@]+"${PATHS[@]}"}; do COVERAGE+=(--gaps "$path"); done
+find_paths "${BASE_PROFILE:-}"
+BASES=(${PATHS[@]+"${PATHS[@]}"})
 
 docker image inspect "$OAP_IMAGE" >/dev/null 2>&1 || fail "no image $OAP_IMAGE"
 WORKDIR=$(docker image inspect --format '{{.Config.WorkingDir}}' "$OAP_IMAGE")
@@ -118,6 +146,9 @@ if [ "$MODE" = record ]; then
     [ -n "${LIBS:-}" ] ||
         cmp -s target/rules/BUILD-INFO "$ROOT/build-tools/precompiler/target/rule-overlay/compiled-rules/BUILD-INFO" ||
         fail "the last build here compiled other rules than $OAP_IMAGE carries: name the directory of its jars in LIBS"
+    # What the end of the recording needs can be read
+    "${COVERAGE[@]}" ${BASES[@]+"${BASES[@]}"} >/dev/null ||
+        fail "coverage.py cannot use what LIBS, EXTENSION_JARS, KNOWN_GAPS or BASE_PROFILE name"
 fi
 
 log "$OAP_IMAGE: created $(docker image inspect --format '{{.Created}}' "$OAP_IMAGE" | cut -d. -f1)"
@@ -136,10 +167,12 @@ clean() {
     rm -f "$E2E_CASE"
 }
 
-# Stops the OAPs of a run, which makes an instrumented one write its profile, and takes the profiles and the logs
+# Stops the OAPs of a run, which makes an instrumented one write its profile, and takes the profiles and the logs.
+# Arguments: the run, the log to read when it has none, the containers
 collect() {
-    local run=$1 oap name number=0
-    shift
+    local run=$1 reason=$2 oap name number=0
+    shift 2
+    [ $# -gt 0 ] || fail "$run has no OAP to read: see $reason"
     docker stop --timeout 300 "$@" >/dev/null
     for oap in "$@"; do
         number=$((number + 1))
@@ -155,7 +188,7 @@ collect() {
 
 load() {
     export SCENARIO_DIR=$1 STORAGE=$2
-    local run started=$SECONDS
+    local run oaps started=$SECONDS
     run=$(basename "$SCENARIO_DIR")-$STORAGE
     rm -f "$OUT/$run"[-.]*
     log "$run: $DURATION s of $(tr -s ' \n' '  ' <<<"$TRAFFIC")"
@@ -172,7 +205,8 @@ load() {
     # Starts what it depends on, the OAP first of all
     "${compose[@]}" run --rm traffic >>"$OUT/$run-traffic.log" 2>&1 || FAILED="$FAILED $run"
     sed -n '/^traffic  /,$p' "$OUT/$run-traffic.log"
-    collect "$run" $("${compose[@]}" ps --all --format '{{.ID}} {{.Service}} {{.Image}}' | sort -k2 | awk -v image="$OAP_IMAGE" '$3 == image {print $1}')
+    oaps=$("${compose[@]}" ps --all --format '{{.ID}} {{.Service}} {{.Image}}' | sort -k2 | awk -v image="$OAP_IMAGE" '$3 == image {print $1}')
+    collect "$run" "$OUT/$run-traffic.log" $oaps
     clean
     log "$run: done in $((SECONDS - started)) s"
 }
@@ -180,9 +214,6 @@ load() {
 # Runs each case, but stops and reads its OAPs before the cleanup
 e2e_cases() {
     local dir=$1 case reason run started oaps
-    for command in e2e yq swctl; do
-        command -v "$command" >/dev/null || fail "no $command on the PATH, which $dir/e2e-cases.txt needs"
-    done
     export SW_AGENT_JDK_VERSION=${SW_AGENT_JDK_VERSION:-17}
     # The tool names its Compose project by it, or else the same for every run on this machine
     export GITHUB_RUN_ID=$COMPOSE_PROJECT_NAME-e2e
@@ -194,7 +225,7 @@ e2e_cases() {
         rm -rf "$OUT/e2e" "$OUT/$run"[-.]*
         mkdir -p "$OUT/e2e"
         # Next to the original, as its paths are relative to it
-        E2E_CASE=$(paths "$dir/$case")/.e2e-record.yaml
+        E2E_CASE=$dir/$case/.e2e-record.yaml
         yq '.cleanup.on = "never"' "$dir/$case/e2e.yaml" >"$E2E_CASE"
         # The tool exits with 0 as well when it checked nothing
         if ! (cd "$ROOT" && "${E2E[@]}" run -c "$E2E_CASE") >"$OUT/$run-e2e.log" 2>&1 ||
@@ -202,8 +233,7 @@ e2e_cases() {
             FAILED="$FAILED $run"
         fi
         oaps=$(docker ps --quiet --filter "label=com.docker.compose.project=$GITHUB_RUN_ID" --filter "ancestor=$OAP_IMAGE")
-        [ -n "$oaps" ] || fail "$run left no OAP running: see $OUT/$run-e2e.log and $OUT/e2e/logs"
-        collect "$run" $oaps
+        collect "$run" "$OUT/$run-e2e.log" $oaps
         clean
         log "$run: done in $((SECONDS - started)) s"
     done 3<"$dir/e2e-cases.txt"
@@ -230,7 +260,7 @@ for dir in "${DIRS[@]}"; do
         for storage in ${ONLY_STORAGES:-$STORAGES}; do load "$dir" "$storage"; done
     fi
     if [ "$MODE" = record ] && [ -n "$COVERS" ]; then
-        ./coverage.py "${COVERAGE[@]}" --covers "$COVERS" "${PROFILES[@]:$before}" || UNCOVERED="$UNCOVERED $(basename "$dir")"
+        "${COVERAGE[@]}" --covers "$COVERS" "${PROFILES[@]:$before}" || UNCOVERED="$UNCOVERED $(basename "$dir")"
     fi
 done
 
@@ -253,4 +283,4 @@ zstd -q -19 -T4 -f "$OUT/oap.iprof" -o "$OUT/oap.iprof.zst"
 log "profile: $(du -h "$OUT/oap.iprof" | cut -f1), compressed $(du -h "$OUT/oap.iprof.zst" | cut -f1)"
 [ -z "$FAILED$UNCOVERED" ] ||
     fail "failed in:${FAILED:- none}, covered too little in:${UNCOVERED:- none}; see the logs in $OUT and do not use this profile"
-./coverage.py --gate "${COVERAGE[@]}" $BASES "$OUT/oap.iprof" | tee "$OUT/coverage.txt"
+"${COVERAGE[@]}" --gate ${BASES[@]+"${BASES[@]}"} "$OUT/oap.iprof" | tee "$OUT/coverage.txt"

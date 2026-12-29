@@ -25,6 +25,8 @@ zone, what ran, and names what did not, so the next case to write is plain:
   providers      an entry point of every module provider's package was called as often, or other code of it, besides
                  the provider itself, ran --min-runs times: a boot alone stays far below
 
+Where classes of a zone share a short name, each is printed as "<name> of <class>".
+
 Any profile goes with any build: the published one with the jars of a project's own image tells what it misses there.
 --extension-jar names the project's own jars; every class in them is its code, whatever its package.
 
@@ -33,6 +35,7 @@ missing from both, and on an entry whose names are all covered.
 """
 import argparse
 import collections
+import contextlib
 import glob
 import json
 import os
@@ -58,9 +61,14 @@ PROVIDERS = "META-INF/services/org.apache.skywalking.oap.server.library.module.M
 EXTENSION = "META-INF/oap-graalvm-extension.properties"
 HTTP = re.compile(r"Lcom/linecorp/armeria/server/annotation/(Get|Post|Put|Delete|Patch|Head);")
 GRPC = re.compile(r".*Grpc\$\w+ImplBase")
-GRAPHQL = re.compile(r"graphql\.kickstart\.tools\.GraphQL\w*Resolver")
+# The GraphQL types whose fields a resolver serves; GraphQLResolver<T> those of any other
+RESOLVERS = {"Query": re.compile(r"graphql\.kickstart\.tools\.GraphQLQueryResolver"),
+             "Mutation": re.compile(r"graphql\.kickstart\.tools\.GraphQLMutationResolver"),
+             None: re.compile(r"graphql\.kickstart\.tools\.GraphQLResolver")}
 SCHEMA_TYPE = re.compile(r"^\s*(?:extend\s+)?type\s+(\w+)[^{]*\{(.*?)^\s*\}", re.S | re.M)
 SCHEMA_FIELD = re.compile(r"^\s*(\w+)\s*(?:\([^)]*\))?\s*:", re.M)
+PRIMITIVES = {"void": "V", "boolean": "Z", "byte": "B", "char": "C", "short": "S", "int": "I", "long": "J", "float": "F",
+              "double": "D"}
 
 ClassFile = collections.namedtuple("ClassFile", "parents methods constants")
 
@@ -124,8 +132,8 @@ def parse(data):
                         constant = pool.get(code[1] if code[0] == 0x12 else code[1] << 8 | code[2])
                         constants[name] = pool[constant] if isinstance(constant, int) else None
                 position = end
-            # Public, and none of static, bridge or synthetic
-            if is_method and access & 0x1049 == 0x0001 and not name.startswith("<"):
+            # Public, and none of static, bridge, abstract or synthetic
+            if is_method and access & 0x1449 == 0x0001 and not name.startswith("<"):
                 methods.append((name, descriptor, annotations))
     return ClassFile(parents, methods, constants)
 
@@ -135,10 +143,11 @@ class Classes:
 
     def __init__(self, jars, extensions):
         self.generated, self.files, self.jar, services, shipped = [], {}, {}, {}, set()
-        self.queries, self.mutations = set(), set()
+        # The fields of the GraphQL types: Query, Mutation, and all others under None
+        self.fields = collections.defaultdict(set)
         own = {os.path.basename(path) for path in extensions}
         for path in [p for p in jars if os.path.basename(p) not in own] + extensions:
-            with zipfile.ZipFile(path) as jar:
+            with reading(path), zipfile.ZipFile(path) as jar:
                 for entry in jar.namelist():
                     name = entry[:-len(".class")].replace("/", ".")
                     if entry == PROVIDERS:
@@ -154,14 +163,14 @@ class Classes:
                         self.generated.append(name)
                     elif path in extensions or name.startswith("org.apache.skywalking."):
                         self.files[name], self.jar[name] = parse(jar.read(entry)), path
-        # The class of every provider by its module/provider pair
+        # The module/provider pair of every provider class
         self.providers = {}
         for name, path in services.items():
             if name not in self.files:
                 print(f"WARNING: {name} is not judged, name its jar with --extension-jar: {path}", file=sys.stderr)
             elif not shipped or self.pair(name) in shipped:
-                self.providers[self.pair(name)] = name
-        for pair in sorted(shipped - self.providers.keys()):
+                self.providers[name] = self.pair(name)
+        for pair in sorted(shipped - set(self.providers.values())):
             print(f"WARNING: no jar has the provider {pair} that {EXTENSION} names", file=sys.stderr)
 
     def pair(self, provider):
@@ -177,7 +186,7 @@ class Classes:
     def read_schema(self, text):
         text = re.sub(r'""".*?"""|"[^"\n]*"|#[^\n]*', "", text, flags=re.S)
         for name, fields in SCHEMA_TYPE.findall(text):
-            (self.mutations if name == "Mutation" else self.queries).update(SCHEMA_FIELD.findall(fields))
+            self.fields[name if name in RESOLVERS else None].update(SCHEMA_FIELD.findall(fields))
 
     def descends(self, name, pattern):
         """Whether a parent, or a parent of one as far as the classes are ours, matches."""
@@ -185,18 +194,20 @@ class Classes:
                    for p in self.files[name].parents)
 
     def entry_points(self):
-        """Class, method and whether it is a GraphQL mutation."""
+        """Class, method, descriptor and whether it is a GraphQL mutation."""
         for name, file in self.files.items():
-            grpc, graphql = self.descends(name, GRPC), self.descends(name, GRAPHQL)
+            grpc = self.descends(name, GRPC)
+            resolved = [kind for kind, resolver in RESOLVERS.items() if self.descends(name, resolver)]
             for method, descriptor, annotations in file.methods:
                 if any(HTTP.fullmatch(a) for a in annotations) or \
                         grpc and "Lio/grpc/stub/StreamObserver;)" in descriptor:
-                    yield name, method, False
-                elif graphql:
-                    # A field "alarm" may be served by alarm() or getAlarm()
-                    fields = {method, method[3:4].lower() + method[4:]} if method.startswith("get") else {method}
-                    if fields & (self.queries | self.mutations):
-                        yield name, method, bool(fields & self.mutations)
+                    yield name, method, descriptor, False
+                    continue
+                # A field "alarm" may be served by alarm() or getAlarm()
+                fields = {method, method[3:4].lower() + method[4:]} if method.startswith("get") else {method}
+                kind = next((kind for kind in resolved if fields & self.fields[kind]), "")
+                if kind != "":
+                    yield name, method, descriptor, kind == "Mutation"
 
 
 def modules(properties):
@@ -206,17 +217,31 @@ def modules(properties):
             for pair in value.split(",") if pair.strip()]
 
 
+@contextlib.contextmanager
+def reading(path):
+    """Ends with a message that names the file when it is not what it should be."""
+    try:
+        yield
+    except (OSError, LookupError, TypeError, ValueError, re.error, zipfile.BadZipFile) as error:
+        sys.exit(f"cannot read {path}: {error!r}")
+
+
 def code_of(provider):
     """The package of a provider's code: it often has a package of its own in there."""
     return re.sub(r"(\.module|\.provider)?\.\w+$", "", provider)
 
 
 def read_calls(profile, calls):
-    """Adds the calls of every method, over all callers, to calls[class][method]."""
-    with open(profile) as source:
+    """Adds the calls of every method, over all callers, to calls[class][method, descriptor]."""
+    with reading(profile), open(profile) as source:
         data = json.load(source)
-    types = {t["id"]: t["name"] for t in data["types"]}
-    methods = {m["id"]: (types.get(m["signature"][0], ""), m["name"]) for m in data["methods"]}
+        types = {t["id"]: t["name"] for t in data["types"]}
+    written = {i: PRIMITIVES.get(name) or (name if name.startswith("[") else f"L{name};").replace(".", "/")
+               for i, name in types.items()}
+    # A signature is the class, the return type and the parameter types
+    methods = {m["id"]: (types.get(m["signature"][0], ""), (m["name"], "(%s)%s" % (
+        "".join(written.get(i, "?") for i in m["signature"][2:]), written.get(m["signature"][1], "?"))))
+        for m in data["methods"]}
     for call in data["callCountProfiles"]:
         # "ctx" is the call path, "method:bci<caller:bci<...": the first is the method called
         method = methods.get(int(call["ctx"].split("<", 1)[0].split(":", 1)[0]))
@@ -224,19 +249,32 @@ def read_calls(profile, calls):
             calls[method[0]][method[1]] += call["records"][0]
 
 
+def by_name(counted):
+    """name -> calls, of (short name, class, calls). Of overloads, the one called least counts; where classes share a short
+    name, each has its full one: none hides another."""
+    classes, zone = collections.defaultdict(set), {}
+    for short, name, _ in counted:
+        classes[short].add(name)
+    for short, name, count in counted:
+        shown = short if len(classes[short]) == 1 else f"{short} of {name}"
+        zone[shown] = min(count, zone.get(shown, count))
+    return zone
+
+
 def known_gaps(paths):
     gaps = []
     for path in paths:
-        for line in open(path):
-            if line.strip() and not line.startswith("#"):
-                pattern, reason = line.strip().split(None, 1)
-                gaps.append((re.compile(pattern), reason))
+        with reading(path), open(path) as lines:
+            for line in lines:
+                if line.strip() and not line.startswith("#"):
+                    pattern, reason = line.strip().split(None, 1)
+                    gaps.append((re.compile(pattern), reason))
     return gaps
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("profile", nargs="+", help=".iprof files, counted together")
+    parser.add_argument("profile", nargs="*", help=".iprof files, counted together")
     parser.add_argument("--min-runs", type=int, default=100, help="runs on data that count as covered (default 100)")
     parser.add_argument("--min-calls", type=int, default=10, help="calls of an entry point that do (default 10: a query "
                         "is asked every few seconds, and does its work in the code below it)")
@@ -260,10 +298,24 @@ def main():
     zones = collections.OrderedDict()
     for zone, package, entry in RULE_ZONES:
         # The closures of an expression ($_forEach...) run with it
-        zones[zone] = args.min_runs, {name[len(package):]: sum(calls[name][m] for m in entry)
-                                      for name in classes.generated if name.startswith(package) and "$" not in name}
+        zones[zone] = args.min_runs, {
+            name[len(package):]: sum(count for (method, _), count in calls[name].items() if method in entry)
+            for name in classes.generated if name.startswith(package) and "$" not in name}
     entry_points = list(classes.entry_points())
-    called = {(name, method) for name, method, _ in entry_points if calls[name][method] >= args.min_calls}
+    called = {(name, (method, descriptor)) for name, method, descriptor, _ in entry_points
+              if calls[name][method, descriptor] >= args.min_calls}
+
+    # Runs of the code in each provider's package, without those of a provider's package inside it. Two of one package are
+    # judged together. The providers themselves do not count: every one that is loaded runs
+    packages = {code_of(provider): 0 for provider in classes.providers}
+    for name in classes.files:
+        package = name.rpartition(".")[0]
+        while package and package not in packages:
+            package = package.rpartition(".")[0]
+        if package and name.split("$")[0] not in classes.providers:
+            for method, count in calls[name].items():
+                if not method[0].startswith("<"):
+                    packages[package] = max(packages[package], count, args.min_runs if (name, method) in called else 0)
 
     def is_own(name):
         return classes.jar[name] in args.extension_jar
@@ -271,14 +323,12 @@ def main():
     for own in (False, True) if args.extension_jar else (False,):
         prefix = "own " if own else ""
         for zone, enough, mutations in ("entry points", args.min_calls, False), ("mutations", 1, True):
-            zones[prefix + zone] = enough, {
-                f"{name.rpartition('.')[2]}.{method}": calls[name][method]
-                for name, method, mutation in entry_points if mutation == mutations and is_own(name) == own}
-        zones[prefix + "providers"] = args.min_runs, {
-            pair: max((max(count, args.min_runs) if (name, method) in called else count for name in classes.files
-                       if name.startswith(code_of(provider) + ".") and name.split("$")[0] != provider
-                       for method, count in calls[name].items() if not method.startswith("<")), default=0)
-            for pair, provider in classes.providers.items() if is_own(provider) == own}
+            zones[prefix + zone] = enough, by_name([
+                (f"{name.rpartition('.')[2]}.{method}", name, calls[name][method, descriptor])
+                for name, method, descriptor, mutation in entry_points if mutation == mutations and is_own(name) == own])
+        zones[prefix + "providers"] = args.min_runs, by_name([
+            (pair, provider, packages[code_of(provider)]) for provider, pair in classes.providers.items()
+            if is_own(provider) == own])
     if args.covers:
         sys.exit(covers(zones, args.covers.split()))
     report(zones, known_gaps(args.gaps or [os.path.join(HERE, "known-gaps.txt")]), args.gate)
@@ -291,9 +341,9 @@ def covers(zones, patterns):
     """The number of expressions that match nothing, or something that is not covered."""
     failed = 0
     for pattern in patterns:
-        matched = {name: calls >= enough for enough, names in zones.values() for name, calls in names.items()
-                   if re.fullmatch(pattern, name)}
-        missing = [name for name in matched if not matched[name]]
+        matched = [(name, calls >= enough) for enough, names in zones.values() for name, calls in names.items()
+                   if re.fullmatch(pattern, name)]
+        missing = [name for name, covered in matched if not covered]
         failed += bool(missing) or not matched
         print(f"  covers {pattern}: {len(matched) - len(missing)} of {len(matched)}"
               + "".join(f"\n      not {name}" for name in missing))

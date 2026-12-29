@@ -123,11 +123,11 @@ make profile-coverage PGO_PROFILE=<file>,<file>   # of these profiles together
 | TAL, LAL, MAL, OAL, hierarchy rules, meter classes | the class generated from the rule ran on data 100 times |
 | entry points | the gRPC, HTTP or GraphQL query method was called 10 times. A person asks a query now and then, and its work is in the code below it, which the call runs thousands of times |
 | mutations | the GraphQL mutation was called once |
-| providers | an entry point in the package of the module provider was called, or other code there ran 100 times |
+| providers | an entry point in the package of the module provider was called, or other code there ran 100 times. A provider's package inside it is judged alone |
 
 The rest of the hand-written code is not judged: much of it only handles errors, or runs once at boot. The gate fails on
 a name that is neither covered nor listed with a reason in `test/profile/known-gaps.txt`, and on an entry there whose
-names are covered by now. The classes judged are the ones of the last build here; `LIBS=<directory>` names the jars of
+names are covered by now. Where two classes of a zone share a short name, each is named `<name> of <class>`. The classes judged are the ones of the last build here; `LIBS=<directory>` names the jars of
 another one.
 
 ### Adding a Case
