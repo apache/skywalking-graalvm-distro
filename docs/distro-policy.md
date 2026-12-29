@@ -281,7 +281,7 @@ filesystem YAML.
 
 ### Build System
 - Maven + Makefile orchestrates building on top of the skywalking submodule
-- Oracle GraalVM 25.5 in CI (`.github/workflows/ci.yml`), the same release the Makefile looks for locally
+- Oracle GraalVM 25.6 in CI (`.github/workflows/ci.yml`), the same release the Makefile looks for locally
 - JVM-mode starter `GraalVMOAPServerStartUp`, booting through upstream's `ModuleManager` like the native image
 - Simplified config file for selected modules (`application.yml`)
 

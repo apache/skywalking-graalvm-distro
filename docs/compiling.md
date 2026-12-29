@@ -5,18 +5,18 @@ JVM distribution and the GraalVM native image binary.
 
 ## Prerequisites
 
-- **GraalVM 25.5** (JDK 25) with `native-image` installed. The Makefile picks it from sdkman
-  (`sdk install java 25.5.5.0+3-graal`) and warns when the GraalVM it uses is another release
+- **GraalVM 25.6** (JDK 25) with `native-image` installed. The Makefile picks it from sdkman
+  (`sdk install java 25.6.5.1-graal`) and warns when the GraalVM it uses is another release
 - **Maven 3.9+** (the Maven wrapper `./mvnw` is included)
 - **Docker** (for macOS cross-compilation and container packaging)
 - **Git** (with submodule support; not required when building from Apache source tarball)
 
-The Makefile picks the GraalVM itself: the newest sdkman `25.5*-graal` (Oracle before `-graalce`), else a GraalVM
+The Makefile picks the GraalVM itself: the newest sdkman `25.6*-graal` (Oracle before `-graalce`), else a GraalVM
 `JAVA_HOME`, else the newest sdkman GraalVM 25. An exported `JAVA_HOME` therefore does not win over an installed
-sdkman 25.5; to build with a specific installation, name it:
+sdkman 25.6; to build with a specific installation, name it:
 
 ```bash
-make GRAAL_HOME=/path/to/graalvm-25.5 build-distro
+make GRAAL_HOME=/path/to/graalvm-25.6 build-distro
 ```
 
 `./mvnw` invoked directly uses `JAVA_HOME` as usual.
@@ -142,8 +142,8 @@ If you are on macOS and need a Linux native binary (e.g., for Docker):
 make native-image-macos
 ```
 
-This runs the `native-image` step inside a `ghcr.io/graalvm/native-image-community:25i5`
-container (GraalVM Community 25.5; `make GRAALVM_IMAGE=<image>` picks another), producing a Linux binary while reusing your host's Maven cache and compiled classes.
+This runs the `native-image` step inside a `ghcr.io/graalvm/native-image-community:25i6`
+container (GraalVM Community 25.6; `make GRAALVM_IMAGE=<image>` picks another), producing a Linux binary while reusing your host's Maven cache and compiled classes.
 
 ### Step 5: Package as Docker Image
 
