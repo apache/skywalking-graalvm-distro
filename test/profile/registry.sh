@@ -18,12 +18,9 @@
 # timestamp. docs/native-profile.md has the whole procedure.
 #
 #   registry.sh pull <dir> [tag]     fetch and unpack a profile (default: latest), print and record what it resolved
-#   registry.sh push <dir>           push <dir>/oap.iprof.zst straight to the registry (needs write access to it)
-#   registry.sh check <dir> [<sha256 of the .zst> <sha256 of the .properties>]
-#                                    whether a push would take it, and whether the files are the ones with these digests
+#   registry.sh push <dir>           push <dir>/oap.iprof.zst to the registry (needs write access to it)
+#   registry.sh check <dir>          whether a push would take it
 #   registry.sh names <file>...      what builds record of profiles: where each was pulled from, or its digest
-#   registry.sh publish <dir>        apache/skywalking-graalvm-distro only: hand the profile to its workflow, which may
-#                                    push, through a draft release
 #
 # It needs nothing else of this repository, only curl, zstd and python3, so a project may call or copy it.
 #
@@ -34,9 +31,8 @@
 set -euo pipefail
 
 GITHUB_REPO=apache/skywalking-graalvm-distro
-# Also in the Makefile and record.sh, for the labels, and in the workflow
+# Also in the Makefile and record.sh, for the labels
 ARTIFACT=compiling-policy
-WORKFLOW=publish-$ARTIFACT.yml
 OURS=ghcr.io/$GITHUB_REPO/$ARTIFACT
 REPOSITORY=${PROFILE_REPOSITORY:-$OURS}
 SOURCE=${PROFILE_SOURCE:-}
@@ -190,13 +186,11 @@ tagged() {
     esac
 }
 
-# What a push takes, for `push`, `publish` and the workflow alike
+# What a push takes
 check() {
     local zst=$1/oap.iprof.zst properties=$1/oap.iprof.properties line timestamp commit
     [ -f "$zst" ] && [ -f "$properties" ] ||
         fail "$1 has no oap.iprof.zst and oap.iprof.properties: record a profile first (make record-profile)"
-    [ -z "${2:-}" ] || [ "$(digest "$zst")" = "$2" ] || fail "$zst has not the digest $2"
-    [ -z "${3:-}" ] || [ "$(digest "$properties")" = "$3" ] || fail "$properties has not the digest $3"
     line=$(awk -F= '!bad && (!/^[a-z]+=./ || seen[$1]++) {bad = NR ": " $0} END {print bad}' "$properties")
     [ -z "$line" ] || fail "$properties is not made of key=value lines with a key once each, see line $line"
     timestamp=$(property "$properties" timestamp)
@@ -275,22 +269,6 @@ PY
     done
 }
 
-publish() {
-    local dir=$1 release sha properties_sha
-    [ "$REPOSITORY" = "$OURS" ] || fail "publish is for $OURS: push to $REPOSITORY"
-    check "$dir"
-    release=$ARTIFACT-$(property "$dir/oap.iprof.properties" timestamp)
-    sha=$(digest "$dir/oap.iprof.zst")
-    properties_sha=$(digest "$dir/oap.iprof.properties")
-    # A draft is seen only by those who can write to the repository, and makes no git tag
-    gh release create "$release" --repo "$GITHUB_REPO" --draft --title "$release" \
-        --notes "Handed to the workflow $WORKFLOW, which deletes this draft." \
-        "$dir/oap.iprof.zst" "$dir/oap.iprof.properties"
-    gh workflow run "$WORKFLOW" --repo "$GITHUB_REPO" \
-        -f release="$release" -f sha256="$sha" -f properties_sha256="$properties_sha"
-    echo "the workflow pushes it: gh run list --repo $GITHUB_REPO --workflow $WORKFLOW"
-}
-
 # What builds record of these profiles: where each was fetched from, or its digest
 names() {
     local file sha name all=
@@ -306,10 +284,10 @@ names() {
     echo "$all"
 }
 
-[ $# -ge 2 ] || fail "usage: registry.sh pull <dir> [tag] | check <dir> | push <dir> | publish <dir> | names <file>..."
+[ $# -ge 2 ] || fail "usage: registry.sh pull <dir> [tag] | check <dir> | push <dir> | names <file>..."
 command=$1
 shift
 case $command in
-    pull | check | push | publish | names) "$command" "$@" ;;
+    pull | check | push | names) "$command" "$@" ;;
     *) fail "unknown command $command" ;;
 esac

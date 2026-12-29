@@ -409,24 +409,25 @@ repository on GHCR. `localhost:<port>` is spoken to over plain HTTP, to try it o
 
 ### The Skill
 
-`.claude/skills/record-native-profile` is the procedure for an AI agent: it decides between the three ways above, reads the
+`.claude/skills/compiling-policy-build` is the procedure for an AI agent: it decides between the three ways above, reads the
 code of the hot paths, yours too, against the profile, and writes the cases that are missing. Link it into your project, so
 that it follows the submodule:
 
 ```bash
 mkdir -p .claude/skills
-ln -s ../../skywalking-graalvm-distro/.claude/skills/record-native-profile .claude/skills/record-native-profile
+ln -s ../../skywalking-graalvm-distro/.claude/skills/compiling-policy-build .claude/skills/compiling-policy-build
 ```
 
 Or copy the directory, where links are not an option.
 
 ## Publishing This Repository's Profile
 
+A profile is recorded and pushed from the same machine, by a GitHub login that may write the packages of the repository:
+
 ```bash
-test/profile/registry.sh publish test/profile/target/profile
+gh auth refresh -h github.com -s write:packages     # once, when `gh auth status` does not list it
+REGISTRY_USER=$(gh api user -q .login) REGISTRY_TOKEN=$(gh auth token) test/profile/registry.sh push test/profile/target/profile
+make fetch-profile                                  # without a login: prints the new timestamp
 ```
 
-This needs a GitHub login that may write to the repository, not one that may write packages. It uploads the profile
-to a draft release and starts the `Publish Compiling Policy` workflow with the digests of its two files. The workflow
-compares them, checks the profile once more, pushes it to GHCR under its timestamp and `latest`, and deletes the draft. A
-profile recorded from uncommitted changes is refused.
+It sets the timestamp and `latest`. A profile recorded from uncommitted changes is refused.

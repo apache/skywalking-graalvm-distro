@@ -36,7 +36,7 @@
 #   STORAGES, DURATION
 #                   instead of what the scenarios say, for a quick try
 #   RATE            how much of the data to send, of every kind but the queries: 2 for twice as much (default 1). A recording
-#                   at twice the rate tells whether the load is enough, see the skill record-native-profile
+#                   at twice the rate tells whether the load is enough, see the skill compiling-policy-build
 #   OAP_IMAGE       the image to run (default skywalking-oap-native:instrumented)
 #   OUT_DIR         where the result goes (default target/profile here, target/check for a check)
 #   OAP_CPUSET, STORAGE_CPUSET, LOAD_CPUSET
@@ -48,7 +48,7 @@
 #                   jars (default: the last build's here)
 #
 # Relative paths start where the script is called. Writes to OUT_DIR: oap.iprof (what --pgo takes), oap.iprof.zst and
-# oap.iprof.properties (what registry.sh publishes, so only when everything passed), coverage.txt, and
+# oap.iprof.properties (what registry.sh pushes, so only when everything passed), coverage.txt, and
 # <scenario>-<storage>.iprof with the logs of its run. What the traffic reads and what e2e cases write goes into a new
 # directory below target/ here, named like the recording.
 set -euo pipefail

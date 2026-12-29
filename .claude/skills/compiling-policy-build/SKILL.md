@@ -1,9 +1,9 @@
 ---
-name: record-native-profile
-description: Decide which profile (.iprof) a native OAP image is optimized with (PGO), and record one - in the SkyWalking GraalVM distro or in a project that builds its own image from it, with its own rules, modules or storage. Checks what a profile covers, reads the code on the hot paths against it, writes the missing cases, records in scenarios, builds and checks an image, and publishes the profile to a registry. Use when an image is to be built with a profile, after rules or receivers were added, after an upstream sync or a move of the distro submodule, on a GraalVM bump, or when asked about profile coverage.
+name: compiling-policy-build
+description: Decide which profile (.iprof, published as `compiling-policy`) a native OAP image is optimized with (PGO), and record one - in the SkyWalking GraalVM distro or in a project that builds its own image from it, with its own rules, modules or storage. Checks what a profile covers, reads the code on the hot paths against it, writes the missing cases, records in scenarios, builds and checks an image, and pushes the profile to a registry from this machine. Use when an image is to be built with a profile, after rules or receivers were added, after an upstream sync or a move of the distro submodule, on a GraalVM bump, or when asked about profile coverage.
 ---
 
-# Record the Native Image's Profile
+# Build the Compiling Policy: the Native Image's Profile
 
 `docs/native-profile.md` of the distro explains what the profile is, how it is recorded, and every variable used here.
 This is the procedure, and how to judge the result.
@@ -412,20 +412,17 @@ a PR there, after which the case here can go.
 
 **Publishing `latest`**
 
-Ask the user first: every build that does not name a timestamp takes it.
+Ask the user first: every build that does not name a timestamp takes it. The push goes straight from this machine to GHCR,
+from no workflow, with a `gh` login that may write packages. `gh auth status` lists `write:packages`, or the user adds it, as
+it is confirmed in a browser: `gh auth refresh -h github.com -s write:packages`.
 
 ```bash
-test/profile/registry.sh publish test/profile/target/profile
+REGISTRY_USER=$(gh api user -q .login) REGISTRY_TOKEN=$(gh auth token) test/profile/registry.sh push test/profile/target/profile
+make fetch-profile     # as every build does, without a login: has to print the new timestamp
 ```
 
-It uploads the profile to a draft release and starts the `Publish Compiling Policy` workflow, which pushes it to GHCR
-under its timestamp and `latest` and deletes the draft. The workflow has to be on `main`, and a profile recorded from
-uncommitted changes is refused. Then check, and give the user the workflow run's link with the timestamp and digest:
+Give the user the timestamp and the digest. When the push works and `make fetch-profile` does not, the package is private, as a
+new one may be: an owner makes it public in its settings on GitHub.
 
-```bash
-gh run list --workflow publish-compiling-policy.yml --limit 1
-make fetch-profile     # has to print the new timestamp
-```
-
-- `latest` was a mistake: `make fetch-profile PROFILE_TAG=<earlier timestamp>`, then publish `test/profile/target/fetched`.
+- `latest` was a mistake: `make fetch-profile PROFILE_TAG=<earlier timestamp>`, then push `test/profile/target/fetched`: only `latest` moves.
 - To repeat a build, read the timestamp from its log or its image label, and fetch that tag.

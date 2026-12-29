@@ -55,22 +55,18 @@ class RegistryTest(unittest.TestCase):
         with open(path or self.properties, "w") as out:
             out.write(text)
 
-    def check(self, *digests, repository="", dirty=""):
-        return run("registry.sh", "check", self.directory, *digests, PROFILE_REPOSITORY=repository, ALLOW_DIRTY=dirty)
+    def check(self, repository="", dirty=""):
+        return run("registry.sh", "check", self.directory, PROFILE_REPOSITORY=repository, ALLOW_DIRTY=dirty)
 
-    def assert_refused(self, message, *digests, **how):
-        code, printed = self.check(*digests, **how)
+    def assert_refused(self, message, **how):
+        code, printed = self.check(**how)
         self.assertNotEqual(0, code, printed)
         self.assertIn(message, printed)
 
     def test_good(self):
-        code, printed = self.check(digest(self.zst), digest(self.properties))
+        code, printed = self.check()
         self.assertEqual(0, code, printed)
         self.assertIn("20261229T013000Z", printed)
-
-    def test_digests(self):
-        self.assert_refused("has not the digest", "0" * 64, digest(self.properties))
-        self.assert_refused("has not the digest", digest(self.zst), "0" * 64)
 
     def test_properties(self):
         for text, message in {
