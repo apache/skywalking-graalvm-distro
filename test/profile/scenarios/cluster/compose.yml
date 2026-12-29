@@ -1,0 +1,91 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# The OAPs find each other as in Kubernetes. No node runs the pods: the API server only has a record of the two
+# containers, written by pods.sh.
+x-node: &node
+  # A pod knows its uid from an environment variable, this one from the file pods.sh wrote
+  entrypoint:
+    - /bin/sh
+    - -c
+    - export SKYWALKING_COLLECTOR_UID=$$(cat /kubernetes/$$HOSTNAME.uid); exec ./oap-server -Dlog4j2.configurationFile=config/log4j2.xml $$JAVA_OPTS
+  volumes:
+    - kubernetes:/kubernetes
+  depends_on:
+    pods:
+      condition: service_completed_successfully
+
+services:
+  kubernetes:
+    image: rancher/k3s:v1.31.5-k3s1
+    command: server --disable-agent --tls-san kubernetes --write-kubeconfig /kubernetes/admin.yaml --write-kubeconfig-mode 644
+    networks: [profile]
+    cpuset: "${LOAD_CPUSET:-}"
+    volumes:
+      - kubernetes:/kubernetes
+    healthcheck:
+      test: ["CMD", "kubectl", "--kubeconfig", "/kubernetes/admin.yaml", "get", "serviceaccount", "default"]
+      interval: 5s
+      timeout: 60s
+      retries: 60
+
+  pods:
+    image: rancher/k3s:v1.31.5-k3s1
+    entrypoint: ["sh", "-e", "/scenario/pods.sh"]
+    networks: [profile]
+    volumes:
+      - kubernetes:/kubernetes
+      - ${SCENARIO_DIR}:/scenario:ro
+    depends_on:
+      kubernetes:
+        condition: service_healthy
+
+  oap:
+    <<: *node
+    hostname: oap
+    networks:
+      profile:
+        ipv4_address: 172.30.253.11
+    environment: &cluster
+      SW_CLUSTER: kubernetes
+      SW_CLUSTER_K8S_LABEL: app=oap
+      KUBECONFIG: /kubernetes/oap.yaml
+      SW_ENVOY_METRIC_ALS_HTTP_ANALYSIS: mx-mesh,persistence
+      SW_ENVOY_METRIC_ALS_TCP_ANALYSIS: mx-mesh,persistence
+
+  oap2:
+    <<: *node
+    extends:
+      file: docker-compose.yml
+      service: oap
+    hostname: oap2
+    networks:
+      profile:
+        ipv4_address: 172.30.253.12
+    environment: *cluster
+
+  traffic:
+    depends_on:
+      oap2:
+        condition: service_healthy
+
+volumes:
+  kubernetes:
+
+networks:
+  profile:
+    ipam:
+      config:
+        - subnet: 172.30.253.0/24

@@ -45,6 +45,19 @@
             <groupId>org.apache.skywalking</groupId>
             <artifactId>receiver-proto</artifactId>
         </dependency>
+        <!-- The metric format of Amazon Data Firehose -->
+        <dependency>
+            <groupId>org.apache.skywalking</groupId>
+            <artifactId>aws-firehose-receiver</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.kafka</groupId>
+            <artifactId>kafka-clients</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.zipkin.zipkin2</groupId>
+            <artifactId>zipkin</artifactId>
+        </dependency>
         <!-- The checker fixtures below use its Tag -->
         <dependency>
             <groupId>org.apache.skywalking</groupId>

@@ -40,6 +40,7 @@ import io.envoyproxy.envoy.service.accesslog.v3.AccessLogServiceGrpc;
 import io.envoyproxy.envoy.service.accesslog.v3.StreamAccessLogsMessage;
 import io.grpc.stub.StreamObserver;
 import java.util.SplittableRandom;
+import org.apache.skywalking.satellite.envoy.accesslog.v3.SatelliteAccessLogServiceGrpc;
 
 /**
  * The access logs of a mesh's sidecars, with the peer metadata Istio puts in the filter state. Every call is logged
@@ -60,7 +61,7 @@ final class AccessLogs implements Traffic {
 
     @Override
     public String name() {
-        return "envoy access logs";
+        return "envoy-logs";
     }
 
     @Override
@@ -90,8 +91,10 @@ final class AccessLogs implements Traffic {
                     message.getHttpLogsBuilder().addLogEntry(http(self, other, client));
                 }
             }
-            final StreamObserver<StreamAccessLogsMessage> stream =
-                AccessLogServiceGrpc.newStub(oap.channel).streamAccessLogs(oap.ignore());
+            // One sidecar in twenty logs through a Satellite
+            final StreamObserver<StreamAccessLogsMessage> stream = self % 20 == 1
+                ? SatelliteAccessLogServiceGrpc.newStub(oap.channel).streamAccessLogs(oap.ignore())
+                : AccessLogServiceGrpc.newStub(oap.channel).streamAccessLogs(oap.ignore());
             stream.onNext(message.build());
             stream.onCompleted();
         }

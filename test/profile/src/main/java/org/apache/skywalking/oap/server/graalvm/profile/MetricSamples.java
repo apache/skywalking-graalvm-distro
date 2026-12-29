@@ -66,8 +66,8 @@ import org.apache.skywalking.apm.network.language.agent.v3.MeterReportServiceGrp
 import org.apache.skywalking.apm.network.language.agent.v3.MeterSingleValue;
 
 /**
- * The samples of upstream's MAL tests ({@code *.data.yaml}, one per rule file), each through the protocol its rules
- * listen to, as far as the image carries the rule file. A case under {@code cases/mal} replaces upstream's sample of
+ * The samples of upstream's MAL tests ({@code *.data.yaml}, one per rule file) of one rule directory, through the protocol
+ * its rules listen to, as far as the image carries the rule file. A case under {@code cases/mal} replaces upstream's sample of
  * the same rule file, for the rules that one does not reach.
  *
  * <p>Every value grows by itself each round, so {@code rate} and {@code increase} have something to compute, except
@@ -107,16 +107,24 @@ final class MetricSamples implements Traffic {
 
     private final Oap oap;
     private final MetricsServiceBlockingStub otlp;
-    private final Map<String, List<Sample>> byCatalog = new LinkedHashMap<>();
+    private final String name;
+    private final String catalog;
+    private final List<Sample> samples = new ArrayList<>();
     private final List<String> zabbixKeys;
 
-    MetricSamples(final Oap oap, final Path skywalking, final Path rules, final Path cases) throws IOException {
+    /**
+     * @param catalog the directory of the rules to send the metrics of
+     */
+    MetricSamples(final String name, final String catalog, final Oap oap, final Path skywalking, final Path rules,
+                  final Path cases) throws IOException {
+        this.name = name;
+        this.catalog = catalog;
         this.oap = oap;
         otlp = io.opentelemetry.proto.collector.metrics.v1.MetricsServiceGrpc.newBlockingStub(oap.channel);
-        final Path samples = skywalking.resolve(
+        final Path upstream = skywalking.resolve(
             "oap-server/analyzer/meter-analyzer-scripts-test/src/test/resources/scripts/mal");
         final List<Path> files = new ArrayList<>(Samples.files(cases.resolve("mal"), ".data.yaml"));
-        files.addAll(Samples.files(samples, ".data.yaml"));
+        files.addAll(Samples.files(upstream, ".data.yaml"));
         final Set<String> sampled = new HashSet<>();
         for (final Path file : files) {
             final Map<String, Object> yaml = Samples.yaml(file);
@@ -124,11 +132,10 @@ final class MetricSamples implements Traffic {
             final String script = Samples.text(yaml.get("script")).replaceAll(".*/resources/", "");
             // A sample without the rule it is for tests a feature on a rule of its own, which the OAP does not load
             // A case of this directory comes first and stands in for upstream's
-            if (script.isEmpty() || !Files.exists(rules.resolve(script)) || !sampled.add(script)) {
+            if (!script.startsWith(catalog + "/") || !Files.exists(rules.resolve(script)) || !sampled.add(script)) {
                 continue;
             }
-            byCatalog.computeIfAbsent(script.replaceAll("/.*", ""), k -> new ArrayList<>())
-                     .add(read(script, yaml, Files.readString(rules.resolve(script))));
+            samples.add(read(script, yaml, Files.readString(rules.resolve(script))));
         }
         zabbixKeys = zabbixKeys(rules);
     }
@@ -179,7 +186,7 @@ final class MetricSamples implements Traffic {
 
     @Override
     public String name() {
-        return "metrics";
+        return name;
     }
 
     @Override
@@ -189,30 +196,32 @@ final class MetricSamples implements Traffic {
 
     @Override
     public int send(final int round) throws Exception {
-        int sent = 0;
-        for (final Map.Entry<String, List<Sample>> catalog : byCatalog.entrySet()) {
-            for (final Sample sample : catalog.getValue()) {
-                switch (catalog.getKey()) {
-                    case "otel-rules":
-                        otlp.withDeadlineAfter(60, TimeUnit.SECONDS).export(otlp(sample, round));
-                        break;
-                    case "meter-analyzer-config":
-                        meters(sample, round);
-                        break;
-                    case "envoy-metrics-rules":
-                        envoy(sample, round);
-                        break;
-                    case "telegraf-rules":
-                        telegraf(sample, round);
-                        break;
-                    default:
-                        // zabbix-rules are sent by their item keys below; log-mal-rules are fed by the log samples
-                        continue;
-                }
-                sent += ENTITIES;
+        if ("zabbix-rules".equals(catalog)) {
+            return zabbix(round);
+        }
+        for (final Sample sample : samples) {
+            switch (catalog) {
+                case "otel-rules":
+                    otlp.withDeadlineAfter(60, TimeUnit.SECONDS).export(otlp(sample, round));
+                    break;
+                case "meter-analyzer-config":
+                    meters(sample, round);
+                    break;
+                case "envoy-metrics-rules":
+                    envoy(sample, round);
+                    break;
+                default:
+                    telegraf(sample, round);
             }
         }
-        return sent + zabbix(round);
+        return samples.size() * ENTITIES;
+    }
+
+    /**
+     * What one of the OTLP samples is sent as.
+     */
+    ExportMetricsServiceRequest otlp(final int round) {
+        return otlp(samples.get(round % samples.size()), round);
     }
 
     private static double value(final Sample sample, final String metric, final Point point, final int round) {
@@ -317,10 +326,18 @@ final class MetricSamples implements Traffic {
                                                 .setTimestamp(System.currentTimeMillis()));
                 }
             }
-            final StreamObserver<MeterDataCollection> stream =
-                MeterReportServiceGrpc.newStub(oap.channel).collectBatch(oap.ignore());
-            stream.onNext(batch.build());
-            stream.onCompleted();
+            // Agents send either form
+            if (entity % 4 == 0) {
+                final StreamObserver<MeterData> stream =
+                    MeterReportServiceGrpc.newStub(oap.channel).collect(oap.ignore());
+                batch.getMeterDataList().forEach(stream::onNext);
+                stream.onCompleted();
+            } else {
+                final StreamObserver<MeterDataCollection> stream =
+                    MeterReportServiceGrpc.newStub(oap.channel).collectBatch(oap.ignore());
+                stream.onNext(batch.build());
+                stream.onCompleted();
+            }
         }
     }
 

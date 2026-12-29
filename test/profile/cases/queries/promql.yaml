@@ -51,3 +51,5 @@ requests:
     params: {query: 'service_instance_cpm{service="${service}", service_instance="${instance}", layer="GENERAL"} * 2', start: '${start}', end: '${end}', step: '60'}
   - path: /api/v1/query_range
     params: {query: 'endpoint_cpm{service="${service}", endpoint="${endpoint}", layer="GENERAL"}', start: '${start}', end: '${end}', step: '60'}
+  - path: /api/v1/format_query
+    params: {query: 'service_cpm{service="${service}"}'}

@@ -68,7 +68,7 @@ final class KubernetesAccessLogs implements Traffic {
 
     @Override
     public String name() {
-        return "kubernetes access logs";
+        return "kubernetes-logs";
     }
 
     @Override

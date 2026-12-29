@@ -1,4 +1,28 @@
-# What the traffic cannot reach: a regular expression on the class name coverage.py prints, and the reason
+# What the scenarios do not reach, or not often enough: a regular expression on the names coverage.py prints, and the reason
+
+# Needs another system
 (native|otlp)_ai_evaluation_L\d+_.* the ai-evaluation module is off by default and needs a model to judge the answers
 (meter_analyzer_config_gen_ai_model_L\d+_)?gen_ai_model_evaluation_score_ppm the ai-evaluation module is off by default and needs a model to judge the answers
+ai-evaluation/default the ai-evaluation module is off by default and needs a model to judge the answers
 Cilium\w+Dispatcher the cilium-fetcher module is off by default and reads from a Cilium cluster's Hubble
+cilium-fetcher/default the cilium-fetcher module is off by default and reads from a Cilium cluster's Hubble
+configuration/k8s-configmap reads its settings from ConfigMaps once a minute, no load comes with it
+OndemandLogQuery\.\w+|PodLogStreamHandler\.podLogs reads the log of a pod that runs, on demand
+
+# Answers "not supported", or needs a compiler
+UnsupportedAdminFeatureHandler\.\w+|TraceQLApiHandler\.metricsQuery(Range)? only answers 501
+LogTestQuery\.test compiles a rule, which a native image cannot
+
+# The same work under an old name
+\w+HandlerCompat\.\w+ deprecated names of the same services, handed on to the handlers of today
+
+# A person's single action, short and seldom
+UIManagementRestHandler\.(get|add|change|disable)Template edits a dashboard
+DSLDebugging\w+\.(create|get|stop|install)\w*Session|DSLDebuggingClusterServiceImpl\.\w+ a debugging session an operator opens
+TracePairingDebuggingRestHandler\.(start|stop)|PairingClusterServiceImpl\.\w+ a debugging session an operator opens
+
+# Reached, but by nature once for a whole profiling task: the e2e scenario has one of each
+ProfileTaskServiceHandler\.(reportTaskFinish|goProfileReport)|(AsyncProfiler|Pprof)ServiceHandler\.collect one call carries a whole profiling task
+
+# Runs at boot only
+(admin-server|query-server|receiver-sharing-server|configuration|telemetry)/(default|none) starts or stands for a service, has no data of its own

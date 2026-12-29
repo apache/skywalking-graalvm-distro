@@ -13,9 +13,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# What record.sh starts: a storage (one of the two profiles), the instrumented OAP and the traffic. The OAP writes its
-# profile when it stops. CPU and memory are limited so a recording is alike from machine to machine; the *_CPUSET
-# variables also pin each part to CPUs of its own.
+# What record.sh starts for every scenario: a storage (one of the two profiles), the instrumented OAP and the traffic. A
+# scenario's compose.yml is merged on top, for the OAP's settings and for services of its own; relative paths in it start
+# here. What the traffic has to wait for is in its depends_on. CPU and memory are limited so a recording is alike from
+# machine to machine; the *_CPUSET variables also pin each part to CPUs of its own.
 x-limits: &limits
   cpuset: "${LOAD_CPUSET:-}"
   networks: [profile]
@@ -63,24 +64,13 @@ services:
     # The profile is written on SIGTERM, which takes some seconds
     stop_grace_period: 5m
     environment:
-      JAVA_OPTS: "-Xmx6g ${OAP_PROFILE_OPTS:--XX:ProfilesDumpFile=/tmp/oap.iprof}"
+      JAVA_OPTS: "-Xmx6g"
       SW_STORAGE: "${STORAGE:-banyandb}"
       SW_STORAGE_BANYANDB_TARGETS: banyandb:17912
       SW_STORAGE_ES_CLUSTER_NODES: elasticsearch:9200
       SW_CONFIGURATION: none
       SW_HEALTH_CHECKER: default
       SW_TELEMETRY: prometheus
-      # Every receiver and query protocol the image ships that needs no other system
-      SW_ENVOY_METRIC_ALS_HTTP_ANALYSIS: mx-mesh,persistence
-      SW_ENVOY_METRIC_ALS_TCP_ANALYSIS: mx-mesh,persistence
-      SW_RECEIVER_ZIPKIN: default
-      SW_RECEIVER_ZABBIX: default
-      SW_QUERY_ZIPKIN: default
-      SW_TRACEQL: default
-      SW_TRACEQL_ENABLE_DATASOURCE_ZIPKIN: "true"
-      SW_TRACEQL_ENABLE_DATASOURCE_SKYWALKING: "true"
-      SW_TRACEQL_ENABLE_DATASOURCE_OTLP: "true"
-      SW_AI_AGENT_CONVERSATION_MAX_FILE_BYTES: 2097152
     healthcheck:
       test: ["CMD-SHELL", "nc -nz 127.0.0.1 11800 || exit 1"]
       interval: 5s
@@ -93,7 +83,7 @@ services:
     image: "${JRE_IMAGE:-eclipse-temurin:25-jre}"
     cpus: 4
     mem_limit: 4g
-    command: ["java", "-Xmx2g", "-cp", "/profile/target/classes:/profile/target/lib/*", "org.apache.skywalking.oap.server.graalvm.profile.ProfileTraffic"]
+    command: ["java", "-Xmx2g", "-cp", "/profile/target/classes:/profile/target/lib/*:/profile/target/scenario/lib/*", "org.apache.skywalking.oap.server.graalvm.profile.ProfileTraffic"]
     volumes:
       - .:/profile:ro
       - ../../skywalking:/skywalking:ro
@@ -101,32 +91,12 @@ services:
       OAP_HOST: oap
       SKYWALKING: /skywalking
       RULES: /profile/target/rules
-      CASES: /profile/target/cases
+      CASES: /profile/target/scenario/cases
+      TRAFFIC: "${TRAFFIC:-}"
       DURATION: "${DURATION:-300}"
-
-  # The AI Sessionizer builds agent sessions out of upstream's scenarios and pushes them (see record.sh)
-  asz:
-    <<: *limits
-    profiles: [traffic]
-    image: "ghcr.io/apache/skywalking-ai-sessionizer:${SW_AI_SESSIONIZER_COMMIT}"
-    cpus: 2
-    mem_limit: 2g
-    volumes:
-      - aszdata:/asz/data
-      - aszcases:/asz/cases
-
-  asz-data:
-    <<: *limits
-    profiles: [traffic]
-    image: busybox:1.36
-    volumes:
-      - aszdata:/asz/data
-      - aszcases:/asz/cases
-      - ../../skywalking/test/e2e-v2/cases/ai-agent:/upstream:ro
-
-volumes:
-  aszdata:
-  aszcases:
+    depends_on:
+      oap:
+        condition: service_healthy
 
 networks:
   profile:

@@ -35,7 +35,7 @@ import java.util.concurrent.ThreadLocalRandom;
  * Every query of the shipped GraphQL schema, read from the OAP itself: a query upstream adds is asked without a change
  * here. Arguments are filled by their type and name from {@link Names}; the answer is selected {@link #DEPTH} deep.
  */
-final class GraphqlQueries implements Traffic {
+final class GraphqlQueries implements Queries {
     private static final int DEPTH = 5;
     private static final int PER_ROUND = 10;
     /**
@@ -43,7 +43,7 @@ final class GraphqlQueries implements Traffic {
      */
     private static final Set<String> SKIPPED = Set.of("test", "listContainers", "ondemandPodLogs");
     private static final String INTROSPECTION = "{__schema {queryType {name} types {name kind enumValues {name} "
-        + "fields {name args {name type {...T}} type {...T}} inputFields {name type {...T}}}}} "
+        + "fields(includeDeprecated: true) {name args {name type {...T}} type {...T}} inputFields {name type {...T}}}}} "
         + "fragment T on __Type {kind name ofType {kind name ofType {kind name ofType {kind name ofType {kind name "
         + "ofType {kind name}}}}}}";
 
@@ -60,7 +60,7 @@ final class GraphqlQueries implements Traffic {
 
     @Override
     public String name() {
-        return "graphql queries";
+        return "graphql";
     }
 
     @Override
@@ -68,10 +68,8 @@ final class GraphqlQueries implements Traffic {
         return 500;
     }
 
-    /**
-     * @return the last error of each query that never answered
-     */
-    Map<String, String> failures() {
+    @Override
+    public Map<String, String> failures() {
         return failures;
     }
 

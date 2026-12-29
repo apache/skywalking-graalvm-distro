@@ -48,7 +48,7 @@ final class BrowsersAndEvents implements Traffic {
 
     @Override
     public String name() {
-        return "browsers and events";
+        return "browsers";
     }
 
     @Override
@@ -61,43 +61,72 @@ final class BrowsersAndEvents implements Traffic {
         final BrowserPerfServiceGrpc.BrowserPerfServiceStub stub = BrowserPerfServiceGrpc.newStub(oap.channel);
         final StreamObserver<BrowserErrorLog> errors = stub.collectErrorLogs(oap.ignore());
         for (int i = 0; i < PAGES; i++) {
-            final long now = System.currentTimeMillis();
-            final String app = "web-" + i % 4;
-            final String version = "v1." + i % 3;
-            final String page = "/page-" + i % 5;
-            stub.collectPerfData(BrowserPerfData.newBuilder().setService(app).setServiceVersion(version).setTime(now)
-                .setPagePath(page).setRedirectTime(time(10)).setDnsTime(time(20)).setTtfbTime(time(90)).setTcpTime(time(30))
-                .setTransTime(time(60)).setDomAnalysisTime(time(200)).setFptTime(time(400)).setDomReadyTime(time(700))
-                .setLoadPageTime(time(1500)).setResTime(time(300)).setSslTime(time(30)).setTtlTime(time(800))
-                .setFirstPackTime(time(100)).setFmpTime(time(600)).build(), oap.ignore());
-            stub.collectWebVitalsPerfData(BrowserWebVitalsPerfData.newBuilder().setService(app).setServiceVersion(version)
-                .setTime(now).setPagePath(page).setFmpTime(time(600)).setLcpTime(time(2500))
-                .setCls(random.nextDouble() / 4).build(), oap.ignore());
-            stub.collectResourcePerfData(BrowserResourcePerfData.newBuilder().setService(app).setServiceVersion(version)
-                .setTime(now).setPagePath(page).setName("/static/app-" + i % 5 + ".js").setDuration(time(200))
-                .setSize(time(90_000)).setProtocol("h2").setResourceType("script").build(), oap.ignore());
-            stub.collectWebInteractionsPerfData(BrowserWebInteractionsPerfData.newBuilder().setService(app)
-                .setServiceVersion(version).setTime(now).setPagePath(page).setInpTime(time(200)).build(), oap.ignore());
-            errors.onNext(BrowserErrorLog.newBuilder().setUniqueId(UUID.randomUUID().toString()).setService(app)
-                .setServiceVersion(version).setTime(now).setPagePath(page).setCategory(ErrorCategory.forNumber(i % 6))
-                .setGrade("Error").setMessage("x is undefined").setLine(12).setCol(7).setStack("TypeError: x is undefined")
-                .setErrorUrl("http://shop.example.com/static/app.js").setFirstReportedError(i % 2 == 0).build());
+            stub.collectPerfData(load(i), oap.ignore());
+            stub.collectWebVitalsPerfData(vitals(i), oap.ignore());
+            stub.collectResourcePerfData(resource(i), oap.ignore());
+            stub.collectWebInteractionsPerfData(interaction(i), oap.ignore());
+            errors.onNext(error(i));
         }
         errors.onCompleted();
-        event(round);
+        final StreamObserver<Event> events = EventServiceGrpc.newStub(oap.channel).collect(oap.ignore());
+        events.onNext(event(round));
+        events.onCompleted();
         return PAGES * 5 + 1;
     }
 
-    private void event(final int round) {
-        final StreamObserver<Event> events = EventServiceGrpc.newStub(oap.channel).collect(oap.ignore());
-        final int instance = round % NativeAgents.SERVICES;
-        events.onNext(Event.newBuilder().setUuid(UUID.randomUUID().toString()).setLayer("GENERAL")
+    BrowserPerfData load(final int i) {
+        return BrowserPerfData.newBuilder().setService(app(i)).setServiceVersion(version(i)).setPagePath(page(i))
+            .setTime(System.currentTimeMillis()).setRedirectTime(time(10)).setDnsTime(time(20)).setTtfbTime(time(90))
+            .setTcpTime(time(30)).setTransTime(time(60)).setDomAnalysisTime(time(200)).setFptTime(time(400))
+            .setDomReadyTime(time(700)).setLoadPageTime(time(1500)).setResTime(time(300)).setSslTime(time(30))
+            .setTtlTime(time(800)).setFirstPackTime(time(100)).setFmpTime(time(600)).build();
+    }
+
+    BrowserWebVitalsPerfData vitals(final int i) {
+        return BrowserWebVitalsPerfData.newBuilder().setService(app(i)).setServiceVersion(version(i)).setPagePath(page(i))
+            .setTime(System.currentTimeMillis()).setFmpTime(time(600)).setLcpTime(time(2500))
+            .setCls(random.nextDouble() / 4).build();
+    }
+
+    BrowserResourcePerfData resource(final int i) {
+        return BrowserResourcePerfData.newBuilder().setService(app(i)).setServiceVersion(version(i)).setPagePath(page(i))
+            .setTime(System.currentTimeMillis()).setName("/static/app-" + i % 5 + ".js").setDuration(time(200))
+            .setSize(time(90_000)).setProtocol("h2").setResourceType("script").build();
+    }
+
+    BrowserWebInteractionsPerfData interaction(final int i) {
+        return BrowserWebInteractionsPerfData.newBuilder().setService(app(i)).setServiceVersion(version(i))
+            .setPagePath(page(i)).setTime(System.currentTimeMillis()).setInpTime(time(200)).build();
+    }
+
+    static BrowserErrorLog error(final int i) {
+        return BrowserErrorLog.newBuilder().setUniqueId(UUID.randomUUID().toString()).setService(app(i))
+            .setServiceVersion(version(i)).setPagePath(page(i)).setTime(System.currentTimeMillis())
+            .setCategory(ErrorCategory.forNumber(i % 6)).setGrade("Error").setMessage("x is undefined").setLine(12).setCol(7)
+            .setStack("TypeError: x is undefined").setErrorUrl("http://shop.example.com/static/app.js")
+            .setFirstReportedError(i % 2 == 0).build();
+    }
+
+    static Event event(final int round) {
+        final int instance = round % (NativeAgents.SERVICES * NativeAgents.INSTANCES);
+        return Event.newBuilder().setUuid(UUID.randomUUID().toString()).setLayer("GENERAL")
             .setSource(Source.newBuilder().setService(NativeAgents.service(instance))
                              .setServiceInstance(NativeAgents.instance(instance)))
             .setName(round % 3 == 0 ? "Restart" : "Deploy").setType(round % 3 == 0 ? Type.Error : Type.Normal)
             .setMessage("round " + round).putParameters("revision", String.valueOf(round))
-            .setStartTime(System.currentTimeMillis() - 1000).setEndTime(System.currentTimeMillis()).build());
-        events.onCompleted();
+            .setStartTime(System.currentTimeMillis() - 1000).setEndTime(System.currentTimeMillis()).build();
+    }
+
+    private static String app(final int i) {
+        return "web-" + i % 4;
+    }
+
+    private static String version(final int i) {
+        return "v1." + i % 3;
+    }
+
+    private static String page(final int i) {
+        return "/page-" + i % 5;
     }
 
     private int time(final int typical) {

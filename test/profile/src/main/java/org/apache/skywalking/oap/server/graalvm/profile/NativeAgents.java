@@ -64,7 +64,7 @@ import org.apache.skywalking.oap.trace.analysis.checker.CheckerSegments;
  */
 final class NativeAgents implements Traffic {
     static final int SERVICES = 20;
-    private static final int INSTANCES = 2;
+    static final int INSTANCES = 2;
     private static final int TRACES = 25;
     private static final String[] RESOURCES = {"carts", "orders", "users", "items", "prices", "stocks", "search", "pay"};
 
@@ -78,7 +78,7 @@ final class NativeAgents implements Traffic {
 
     @Override
     public String name() {
-        return "native agents";
+        return "agents";
     }
 
     @Override
@@ -92,7 +92,10 @@ final class NativeAgents implements Traffic {
             TraceSegmentReportServiceGrpc.newStub(oap.channel).collect(oap.ignore());
         final StreamObserver<LogData> logs = LogReportServiceGrpc.newStub(oap.channel).collect(oap.ignore());
         for (int i = 0; i < TRACES; i++) {
-            trace(round * TRACES + i, segments, logs);
+            for (final SegmentObject segment : trace(round * TRACES + i)) {
+                segments.onNext(segment);
+                logs.onNext(log(segment));
+            }
         }
         segments.onNext(branch(branches.get(round % branches.size()), round));
         segments.onCompleted();
@@ -119,8 +122,7 @@ final class NativeAgents implements Traffic {
         return "GET:/api/v1/" + RESOURCES[resource] + "/{id}";
     }
 
-    private void trace(final int sequence, final StreamObserver<SegmentObject> segments,
-                       final StreamObserver<LogData> logs) {
+    List<SegmentObject> trace(final int sequence) {
         final int all = SERVICES * INSTANCES;
         final int caller = sequence % all;
         final int callee = (caller * 7 + 3 + random.nextInt(3)) % all;
@@ -153,10 +155,7 @@ final class NativeAgents implements Traffic {
                                 .setParentTraceSegmentId(first.getTraceSegmentId()).setParentSpanId(3)
                                 .setParentService(service(caller)).setParentServiceInstance(instance(caller))
                                 .setParentEndpoint(endpoint(entered)).setNetworkAddressUsedAtPeer(peer))).build();
-        for (final SegmentObject segment : List.of(first, second)) {
-            segments.onNext(segment);
-            logs.onNext(log(segment));
-        }
+        return List.of(first, second);
     }
 
     private static SegmentObject.Builder segment(final String traceId, final String suffix, final int instance) {
@@ -187,7 +186,7 @@ final class NativeAgents implements Traffic {
             .addTags(tag("db.statement", "SELECT id, name FROM t_" + random.nextInt(50) + " WHERE id = ?"));
     }
 
-    private LogData log(final SegmentObject segment) {
+    LogData log(final SegmentObject segment) {
         return LogData.newBuilder().setTimestamp(System.currentTimeMillis()).setService(segment.getService())
             .setServiceInstance(segment.getServiceInstance())
             .setEndpoint(segment.getSpans(segment.getSpansCount() - 1).getOperationName())
@@ -218,8 +217,23 @@ final class NativeAgents implements Traffic {
 
     private void instances(final int second) {
         for (int i = 0; i < SERVICES * INSTANCES; i++) {
-            final long used = 200_000_000L + random.nextInt(800_000_000);
-            final JVMMetric metric = JVMMetric.newBuilder().setTime(System.currentTimeMillis())
+            JVMMetricReportServiceGrpc.newStub(oap.channel).collect(jvm(i), oap.ignore());
+            // Half of them report as .NET processes do
+            if (i % 2 == 0) {
+                CLRMetricReportServiceGrpc.newStub(oap.channel).collect(clr(i), oap.ignore());
+            }
+            if (second % 60 == 0) {
+                ManagementServiceGrpc.newStub(oap.channel).reportInstanceProperties(properties(i), oap.ignore());
+            } else if (second % 10 == 0) {
+                ManagementServiceGrpc.newStub(oap.channel).keepAlive(ping(i), oap.ignore());
+            }
+        }
+    }
+
+    JVMMetricCollection jvm(final int instance) {
+        final long used = 200_000_000L + random.nextInt(800_000_000);
+        return JVMMetricCollection.newBuilder().setService(service(instance)).setServiceInstance(instance(instance))
+            .addMetrics(JVMMetric.newBuilder().setTime(System.currentTimeMillis())
                 .setCpu(CPU.newBuilder().setUsagePercent(random.nextDouble() * 60))
                 .addMemory(Memory.newBuilder().setIsHeap(true).setMax(2L << 30).setUsed(used).setCommitted(2L << 30))
                 .addMemory(Memory.newBuilder().setMax(-1).setUsed(120_000_000).setCommitted(150_000_000))
@@ -231,31 +245,26 @@ final class NativeAgents implements Traffic {
                 .setThread(Thread.newBuilder().setLiveCount(200).setDaemonCount(180).setPeakCount(240)
                                  .setRunnableStateThreadCount(20).setWaitingStateThreadCount(120)
                                  .setTimedWaitingStateThreadCount(60))
-                .setClazz(Class.newBuilder().setLoadedClassCount(18000).setTotalLoadedClassCount(18100)).build();
-            JVMMetricReportServiceGrpc.newStub(oap.channel).collect(
-                JVMMetricCollection.newBuilder().setService(service(i)).setServiceInstance(instance(i))
-                                   .addMetrics(metric).build(), oap.ignore());
-            // Half of them report as .NET processes do
-            if (i % 2 == 0) {
-                CLRMetricReportServiceGrpc.newStub(oap.channel).collect(
-                    CLRMetricCollection.newBuilder().setService(service(i)).setServiceInstance(instance(i)).addMetrics(
-                        CLRMetric.newBuilder().setTime(System.currentTimeMillis())
-                            .setCpu(CPU.newBuilder().setUsagePercent(random.nextDouble() * 60))
-                            .setGc(ClrGC.newBuilder().setGen0CollectCount(3).setGen1CollectCount(1).setHeapMemory(used))
-                            .setThread(ClrThread.newBuilder().setAvailableWorkerThreads(100).setMaxWorkerThreads(200)
-                                .setAvailableCompletionPortThreads(80).setMaxCompletionPortThreads(100))).build(),
-                    oap.ignore());
-            }
-            if (second % 60 == 0) {
-                ManagementServiceGrpc.newStub(oap.channel).reportInstanceProperties(
-                    InstanceProperties.newBuilder().setService(service(i)).setServiceInstance(instance(i))
-                                      .addProperties(tag("OS Name", "Linux")).addProperties(tag("language", "java"))
-                                      .addProperties(tag("ipv4", "10.0.0." + (i + 1))).build(), oap.ignore());
-            } else if (second % 10 == 0) {
-                ManagementServiceGrpc.newStub(oap.channel).keepAlive(
-                    InstancePingPkg.newBuilder().setService(service(i)).setServiceInstance(instance(i)).build(),
-                    oap.ignore());
-            }
-        }
+                .setClazz(Class.newBuilder().setLoadedClassCount(18000).setTotalLoadedClassCount(18100))).build();
+    }
+
+    private CLRMetricCollection clr(final int instance) {
+        return CLRMetricCollection.newBuilder().setService(service(instance)).setServiceInstance(instance(instance))
+            .addMetrics(CLRMetric.newBuilder().setTime(System.currentTimeMillis())
+                .setCpu(CPU.newBuilder().setUsagePercent(random.nextDouble() * 60))
+                .setGc(ClrGC.newBuilder().setGen0CollectCount(3).setGen1CollectCount(1)
+                            .setHeapMemory(200_000_000L + random.nextInt(800_000_000)))
+                .setThread(ClrThread.newBuilder().setAvailableWorkerThreads(100).setMaxWorkerThreads(200)
+                    .setAvailableCompletionPortThreads(80).setMaxCompletionPortThreads(100))).build();
+    }
+
+    static InstanceProperties properties(final int instance) {
+        return InstanceProperties.newBuilder().setService(service(instance)).setServiceInstance(instance(instance))
+            .addProperties(tag("OS Name", "Linux")).addProperties(tag("language", "java"))
+            .addProperties(tag("ipv4", "10.0.0." + (instance + 1))).build();
+    }
+
+    static InstancePingPkg ping(final int instance) {
+        return InstancePingPkg.newBuilder().setService(service(instance)).setServiceInstance(instance(instance)).build();
     }
 }

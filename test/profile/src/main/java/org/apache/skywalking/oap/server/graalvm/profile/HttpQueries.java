@@ -30,35 +30,34 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The requests under {@code cases/queries}: MQE, PromQL, LogQL, TraceQL, Zipkin, the streaming queries and the AI agent
- * conversation routes. Each is a port, a path, its parameters or body, and variables ({@code ${service}}) that
+ * The requests of one file under {@code cases/queries}, which names the traffic. Each is a port, a path, its parameters or body, and variables ({@code ${service}}) that
  * {@link Names} fills; a request whose variable has no value yet waits for a later round.
  */
-final class HttpQueries implements Traffic {
+final class HttpQueries implements Queries {
     private static final Pattern VARIABLE = Pattern.compile("\\$\\{([^}]+)}");
-    private static final int PER_ROUND = 15;
+    private static final int PER_ROUND = 2;
 
+    private final String name;
     private final Oap oap;
     private final Names names;
     private final List<Map<String, Object>> requests = new ArrayList<>();
     private final Map<String, String> failures = new TreeMap<>();
 
-    HttpQueries(final Oap oap, final Names names, final Path cases) throws IOException {
+    HttpQueries(final Oap oap, final Names names, final Path file) throws IOException {
         this.oap = oap;
         this.names = names;
-        for (final Path file : Samples.files(cases.resolve("queries"), ".yaml")) {
-            final Map<String, Object> yaml = Samples.yaml(file);
-            for (final Object request : Samples.list(yaml.get("requests"))) {
-                final Map<String, Object> one = new LinkedHashMap<>(Samples.map(yaml.get("defaults")));
-                one.putAll(Samples.map(request));
-                requests.add(one);
-            }
+        name = file.getFileName().toString().replace(".yaml", "");
+        final Map<String, Object> yaml = Samples.yaml(file);
+        for (final Object request : Samples.list(yaml.get("requests"))) {
+            final Map<String, Object> one = new LinkedHashMap<>(Samples.map(yaml.get("defaults")));
+            one.putAll(Samples.map(request));
+            requests.add(one);
         }
     }
 
     @Override
     public String name() {
-        return "http queries";
+        return name;
     }
 
     @Override
@@ -66,10 +65,8 @@ final class HttpQueries implements Traffic {
         return 500;
     }
 
-    /**
-     * @return the last error of each request that never answered as expected
-     */
-    Map<String, String> failures() {
+    @Override
+    public Map<String, String> failures() {
         return failures;
     }
 

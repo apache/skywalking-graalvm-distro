@@ -21,6 +21,7 @@ package org.apache.skywalking.oap.server.graalvm.profile;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import java.net.ConnectException;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -39,7 +40,7 @@ import java.util.stream.Collectors;
  * What the OAP has data of, asked from it as the UI does, so the queries name services, instances, endpoints and traces
  * that exist. Read once a minute.
  */
-final class Names {
+final class Names implements Traffic {
     private static final int PER_LAYER = 6;
     private static final DateTimeFormatter MINUTE =
         DateTimeFormatter.ofPattern("yyyy-MM-dd HHmm").withZone(ZoneOffset.UTC);
@@ -65,6 +66,22 @@ final class Names {
 
     Names(final Oap oap) {
         this.oap = oap;
+    }
+
+    @Override
+    public String name() {
+        return "names";
+    }
+
+    @Override
+    public long periodMillis() {
+        return 60_000;
+    }
+
+    @Override
+    public int send(final int round) throws Exception {
+        refresh();
+        return 1;
     }
 
     void refresh() throws Exception {
@@ -115,9 +132,13 @@ final class Names {
         final String now = String.valueOf(System.currentTimeMillis() / 1000);
         final String before = String.valueOf(System.currentTimeMillis() / 1000 - 900);
         nativeTraces(duration);
-        for (final String source : List.of("zipkin", "otlp")) {
-            put(source + "TraceId", oap.getJson(3200, "/" + source + "/api/search", Map.of(
-                "q", "{duration>1ms}", "start", before, "end", now, "limit", "20")), "traces", "traceID");
+        try {
+            for (final String source : List.of("zipkin", "otlp")) {
+                put(source + "TraceId", oap.getJson(3200, "/" + source + "/api/search", Map.of(
+                    "q", "{duration>1ms}", "start", before, "end", now, "limit", "20")), "traces", "traceID");
+            }
+        } catch (ConnectException e) {
+            // The scenario runs without TraceQL, and so without a query that needs one of these
         }
         put("conversation", query(
             "query($d: Duration!) {r: listConversations(condition: {service: {serviceName: \"profile-ai-agent\"}}, "

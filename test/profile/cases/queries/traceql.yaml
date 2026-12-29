@@ -13,50 +13,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# TraceQL over the native, the Zipkin and the OTLP traces, as Grafana's Tempo data source asks. Only BanyanDB searches
-# native traces this way; the other storages answer 500.
+# TraceQL over the OTLP traces, as Grafana's Tempo data source asks.
 defaults:
   port: 3200
 requests:
-  - path: /skywalking/api/status/buildinfo
-  - path: /skywalking/api/search/tags
-    params: {start: '${start}', end: '${end}'}
-  - path: /skywalking/api/v2/search/tags
-    params: {start: '${start}', end: '${end}'}
-  - path: /skywalking/api/v2/search/tag/resource.service.name/values
-    params: {start: '${start}', end: '${end}'}
-  - path: /skywalking/api/v2/search/tag/status/values
-    params: {start: '${start}', end: '${end}'}
-  - path: /skywalking/api/v2/search/tag/span.http.method/values
-    params: {start: '${start}', end: '${end}'}
-  - path: /skywalking/api/search
-    params: {q: '{resource.service.name="${service}"}', start: '${start}', end: '${end}', limit: 20}
-    status: [200, 500]
-  - path: /skywalking/api/search
-    params: {q: '{duration>1ms}', start: '${start}', end: '${end}', limit: 20}
-    status: [200, 500]
-  - path: /skywalking/api/search
-    params: {q: '{resource.service.name="${service}" && span.http.method="GET"}', start: '${start}', end: '${end}', limit: 20}
-    status: [200, 500]
-  - path: /skywalking/api/v2/traces/${skywalkingTraceHex}
-  - path: /zipkin/api/status/buildinfo
-  - path: /zipkin/api/search/tags
-    params: {start: '${start}', end: '${end}'}
-  - path: /zipkin/api/v2/search/tags
-    params: {start: '${start}', end: '${end}'}
-  - path: /zipkin/api/v2/search/tag/resource.service.name/values
-    params: {start: '${start}', end: '${end}'}
-  - path: /zipkin/api/v2/search/tag/status/values
-    params: {start: '${start}', end: '${end}'}
-  - path: /zipkin/api/v2/search/tag/span.http.method/values
-    params: {start: '${start}', end: '${end}'}
-  - path: /zipkin/api/search
-    params: {q: '{resource.service.name="frontend"}', start: '${start}', end: '${end}', limit: 20}
-  - path: /zipkin/api/search
-    params: {q: '{duration>1ms}', start: '${start}', end: '${end}', limit: 20}
-  - path: /zipkin/api/search
-    params: {q: '{resource.service.name="frontend" && span.http.method="GET"}', start: '${start}', end: '${end}', limit: 20}
-  - path: /zipkin/api/v2/traces/${zipkinTraceId}
   - path: /otlp/api/status/buildinfo
   - path: /otlp/api/search/tags
     params: {start: '${start}', end: '${end}'}
@@ -75,3 +35,8 @@ requests:
   - path: /otlp/api/search
     params: {q: '{resource.service.name="frontend" && kind=server}', start: '${start}', end: '${end}', limit: 20}
   - path: /otlp/api/v2/traces/${otlpTraceId}
+  - path: /otlp/ready
+  - path: /otlp/api/echo
+  - path: /otlp/api/search/tag/resource.service.name/values
+    params: {start: '${start}', end: '${end}'}
+  - path: /otlp/api/traces/${otlpTraceId}

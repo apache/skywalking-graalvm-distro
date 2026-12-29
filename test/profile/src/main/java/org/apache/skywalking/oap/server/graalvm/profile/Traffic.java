@@ -19,12 +19,21 @@
 package org.apache.skywalking.oap.server.graalvm.profile;
 
 /**
- * One kind of data, sent a round at a time at a fixed rate.
+ * One kind of traffic, sent over and over at its own rate until the run ends. A scenario selects it by its name.
+ *
+ * <p>Traffic of another project is a public class with a public constructor without arguments, named in a jar's
+ * {@code META-INF/services/org.apache.skywalking.oap.server.graalvm.profile.Traffic}.
  */
-interface Traffic {
+public interface Traffic {
     String name();
 
     long periodMillis();
+
+    /**
+     * Called once before the first round.
+     */
+    default void connect(final Oap oap) throws Exception {
+    }
 
     /**
      * @param round counts up from 0, so counters can grow with it

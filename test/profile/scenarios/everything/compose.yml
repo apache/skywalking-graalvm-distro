@@ -1,0 +1,100 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+services:
+  oap:
+    environment:
+      SW_ENVOY_METRIC_ALS_HTTP_ANALYSIS: mx-mesh,persistence
+      SW_ENVOY_METRIC_ALS_TCP_ANALYSIS: mx-mesh,persistence
+      SW_RECEIVER_ZIPKIN: default
+      SW_RECEIVER_ZABBIX: default
+      SW_QUERY_ZIPKIN: default
+      SW_TRACEQL: default
+      SW_TRACEQL_ENABLE_DATASOURCE_ZIPKIN: "true"
+      SW_TRACEQL_ENABLE_DATASOURCE_SKYWALKING: "true"
+      SW_TRACEQL_ENABLE_DATASOURCE_OTLP: "true"
+      SW_AI_AGENT_CONVERSATION_MAX_FILE_BYTES: 2097152
+      # Agents and Zipkin through Kafka in, traces and logs exported to it
+      SW_KAFKA_FETCHER: default
+      SW_KAFKA_FETCHER_SERVERS: kafka:9092
+      SW_KAFKA_FETCHER_PARTITIONS_FACTOR: 1
+      SW_ZIPKIN_KAFKA_COLLECTOR_ENABLED: "true"
+      SW_ZIPKIN_KAFKA_SERVERS: kafka:9092
+      SW_EXPORTER: default
+      SW_EXPORTER_ENABLE_KAFKA_TRACE: "true"
+      SW_EXPORTER_ENABLE_KAFKA_LOG: "true"
+      SW_EXPORTER_KAFKA_SERVERS: kafka:9092
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  kafka:
+    image: apache/kafka:3.9.1
+    networks: [profile]
+    cpuset: "${LOAD_CPUSET:-}"
+    cpus: 2
+    mem_limit: 2g
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list"]
+      interval: 5s
+      timeout: 60s
+      retries: 60
+
+  # Agent sessions the AI Sessionizer builds out of upstream's scenarios, pushed once: a few hundred conversation files
+  sessions:
+    build:
+      dockerfile_inline: |
+        FROM ghcr.io/apache/skywalking-ai-sessionizer:${SW_AI_SESSIONIZER_COMMIT} AS sessionizer
+        FROM busybox:1.36
+        COPY --from=sessionizer /usr/local/bin/asz /usr/local/bin/asz
+    networks: [profile]
+    cpuset: "${LOAD_CPUSET:-}"
+    volumes:
+      - ../../skywalking/test/e2e-v2/cases/ai-agent:/upstream:ro
+    entrypoint: ["sh", "-ec"]
+    command:
+      - |
+        asz scenario build /upstream/fixture.yaml --format sd --out /asz --repeat 40
+        for scenario in workspace-changes provider-bodies mcp-calls; do
+          asz scenario build /upstream/$$scenario.yaml --format sd --out /asz
+        done
+        cat >>/asz/asz.yaml <<END
+        export:
+          otlp:
+            protocol: grpc
+            endpoint: oap:11800
+            service_name: profile-ai-agent
+            instance_id: profile-sender
+        END
+        asz collect -once -config /asz/asz.yaml
+    depends_on:
+      oap:
+        condition: service_healthy
+
+  traffic:
+    depends_on:
+      sessions:
+        condition: service_completed_successfully

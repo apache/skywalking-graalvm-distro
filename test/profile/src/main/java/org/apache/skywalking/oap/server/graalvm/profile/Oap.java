@@ -24,6 +24,7 @@ import com.google.gson.JsonParser;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.stub.StreamObserver;
+import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -37,11 +38,11 @@ import java.util.concurrent.atomic.LongAdder;
 /**
  * The OAP under recording: its gRPC channel and its HTTP ports.
  */
-final class Oap {
+public final class Oap {
     static final Gson GSON = new Gson();
 
-    final String host;
-    final ManagedChannel channel;
+    public final String host;
+    public final ManagedChannel channel;
     final LongAdder grpcErrors = new LongAdder();
     private final HttpClient http =
         HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(5)).build();
@@ -56,7 +57,7 @@ final class Oap {
     /**
      * An observer that only counts failures.
      */
-    <T> StreamObserver<T> ignore() {
+    public <T> StreamObserver<T> ignore() {
         return new StreamObserver<>() {
             @Override
             public void onNext(final T value) {
@@ -71,6 +72,17 @@ final class Oap {
             public void onCompleted() {
             }
         };
+    }
+
+    /**
+     * Sends a body a receiver has to accept.
+     */
+    public void send(final int port, final String path, final String contentType, final byte[] body) throws Exception {
+        final HttpResponse<String> response = send(HttpRequest.newBuilder(uri(port, path)).header("Content-Type", contentType)
+                                                              .POST(HttpRequest.BodyPublishers.ofByteArray(body)));
+        if (response.statusCode() / 100 != 2) {
+            throw new IOException(path + " as " + contentType + ": HTTP " + response.statusCode() + " " + response.body());
+        }
     }
 
     HttpResponse<String> post(final int port, final String path, final String contentType, final String body)

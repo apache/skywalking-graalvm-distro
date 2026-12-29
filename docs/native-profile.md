@@ -3,7 +3,8 @@
 GraalVM compiles a native image better when it knows which code runs hot and which way its branches go. An
 instrumented image records that while it runs, into a profile (`.iprof`), and `native-image --pgo` optimizes with it
 (profile-guided optimization, PGO). This repository has what it takes to record such a profile of the OAP server, to
-see what it covers, and to share it.
+see what it covers, and to share it. A project that builds its own image from this repository can use the published
+profile, record its own, or both: see [In a Project of Your Own](#in-a-project-of-your-own).
 
 A profile is optional: `make native-image` builds without one. It needs **Oracle GraalVM**. GraalVM Community, which
 `make native-image-macos` runs, has no PGO.
@@ -30,78 +31,253 @@ docker image inspect -f '{{index .Config.Labels "org.apache.skywalking.native-pr
 
 To repeat that build, fetch the profile by its timestamp: `make fetch-profile PROFILE_TAG=20261229T013000Z`.
 
-A profile of an older commit still works: GraalVM takes what matches and guesses at the rest. The artifact's
+`PGO_PROFILE` takes several profiles, separated by commas, and the record and the label name every one of them; one
+that was not fetched from a registry is named `local@sha256:<digest of the file>`.
+
+A profile of an older commit always gives a correct image: code it does not know is compiled as cold. The artifact's
 annotations tell what it was recorded from (the commits of this repository and of the submodule, and the GraalVM
-version); `make fetch-profile` prints them.
+version); `make fetch-profile` prints them. With another GraalVM version, the format of the profile decides: another
+major version of it fails the build (`incompatible with the profile version`), another minor one is accepted.
+
+An image built with a profile is compiled at `-O3`, where an exception the JVM itself throws, such as a
+`NullPointerException`, can lose the top frames of its stack trace: the log then says `Stack trace is imprecise` and
+names the build option that keeps them.
 
 ## Recording a Profile
+
+The order matters: with a profile, the compiler spends its effort on the code that ran and little or none on the rest, so
+what the traffic forgets is a slow path in the image.
+
+1. write or extend the cases, until each rule, receiver and query API has one
+2. record
+3. the coverage gate passes
+4. only then build an optimized image, or publish the profile
 
 ```bash
 make native-image-instrumented     # an image that counts what it runs; never one to ship
 make docker-native-instrumented    # skywalking-oap-native:instrumented
-make record-profile
+make record-profile                # about an hour
 ```
 
-`make record-profile` runs `test/profile/record.sh`. For BanyanDB, then for Elasticsearch, it starts the storage, the
-instrumented OAP and a traffic generator with Docker Compose, sends five minutes of a medium load, and stops the OAP,
-which then writes its profile. It merges the two and compresses the result:
+`make record-profile` runs `test/profile/record.sh`: one run of the instrumented OAP for each scenario and storage, each
+writing its own profile. The profiles are merged into the one that is published. Pick scenarios with
+`SCENARIOS=mesh,cluster`; `DURATION` and `STORAGES` replace what they say, for a quick try. The script's header has all
+variables. The CPUs of the OAP, the storage and the load can be pinned with `OAP_CPUSET`, `STORAGE_CPUSET` and
+`LOAD_CPUSET`, such as `0-7,24-31`; on a shared machine, keep them on separate physical cores.
+
+The run needs Docker, with limits that add up to 18 CPUs and 26 GB (the cluster scenario: 26 CPUs and 38 GB), `zstd` and
+Python 3. The `e2e` scenario also needs [`e2e`](https://github.com/apache/skywalking-infra-e2e), `swctl` and `yq` on the
+`PATH`.
 
 | File in `test/profile/target/profile/` | |
 |---|---|
 | `oap.iprof` | the merged profile, what `PGO_PROFILE` takes |
 | `oap.iprof.zst`, `oap.iprof.properties` | what is published: the profile compressed, and what it was recorded from |
-| `<storage>.iprof` | the profile of one storage |
-| `<storage>-traffic.log` | what was sent, and every query that never answered |
-| `<storage>-oap.log`, `<storage>-conversations.log` | the logs of the OAP and of the AI Sessionizer |
+| `<scenario>-<storage>.iprof` | the profile of one run, and `-1`, `-2` for the OAPs of a cluster; kept here only |
+| `<scenario>-<storage>-traffic.log`, `-oap.log` | what was sent and every query that never answered; the OAP's log |
 | `coverage.txt` | the coverage report |
-
-`DURATION` (seconds on each storage) and `STORAGES` change the run. `OAP_CPUSET`, `STORAGE_CPUSET` and `LOAD_CPUSET`
-pin each part to CPUs of its own, such as `0-7,24-31`; on a shared machine, keep them on separate physical cores. It
-needs Docker, with limits that add up to 18 CPUs and 26 GB, `zstd` and Python 3.
 
 `make check-native-image` sends the same traffic to an image without recording, by default to the one `make
 docker-native` made: a way to see that an image built with a new profile boots and answers.
 
-### The Traffic
+### The Scenarios
 
-`test/profile/` is a Maven module of its own, not part of the build. It replays upstream's samples rather than data
-made up here, so it follows the submodule:
+An OAP is not used one way. Each scenario under `test/profile/scenarios` is a directory with the settings and the load of
+one typical use, which is what makes its code hot, and one brings the rest of the features in at a medium load:
 
-| Data | From |
+| Scenario | Storage | Runs hot |
+|---|---|---|
+| `mesh` | both | Envoy access logs through ALS and the LAL rules, over few agent segments |
+| `otlp-analysis` | BanyanDB | OTLP traces analyzed by the TAL rules, with OTLP metrics |
+| `metrics-and-traces` | BanyanDB | OTLP metrics through the MAL rules, traces only stored; PromQL and TraceQL |
+| `cluster` | BanyanDB | two OAPs that find each other through a Kubernetes API and send metrics to one another |
+| `everything` | both | every receiver, fetcher and exporter, and every query API |
+| `e2e` | as the cases | profiling tasks real agents carry out: the few e2e cases in its `e2e-cases.txt` |
+
+| In a scenario's directory | |
 |---|---|
-| SkyWalking agent segments, logs, JVM and .NET metrics | a two-service flow written here, and upstream's native trace checker fixtures, one per rule branch, at a few percent of its rate |
-| Envoy access logs, HTTP and TCP | a mesh with Istio's peer metadata |
-| Rover access logs of Kubernetes pods | written here |
-| Metrics of every bundled MAL rule file | upstream's MAL test samples and `cases/mal`, each through the protocol its rules listen to: OTLP, the meter protocol, Envoy's metrics service, Telegraf, Zabbix |
-| Logs of every LAL rule | upstream's LAL test samples, and `cases/lal` |
-| OTLP traces and Zipkin spans | upstream's recorded OpenTelemetry Demo trace, and `cases/otlp` (database, messaging and generative AI calls, an iOS app) |
-| AI agent conversations | upstream's e2e scenarios, pushed by the AI Sessionizer |
-| Browser data and events | written here |
-| Every query of the GraphQL schema | read from the running OAP, asked with names it has data of |
-| MQE, PromQL, LogQL, TraceQL, Zipkin and streaming queries | `cases/queries`, from upstream's e2e cases |
+| `scenario.env` | `STORAGES`, `DURATION`, `TRAFFIC` (names, `name*2` for twice the rate) and `COVERS`, what this profile alone has to cover: regular expressions on the names of the coverage report |
+| `compose.yml` | optional: the OAP's settings and more services, merged into `test/profile/docker-compose.yml` |
+| `cases/`, `lib/` | optional: cases added to `test/profile/cases`, and jars with traffic of your own |
+| `e2e-cases.txt` | instead of all these: directories of e2e cases, with the reason for each |
 
-Counters grow from round to round, so `rate` and `increase` have something to compute. The load is a medium one on
-purpose. What matters is that the common paths run far more often than the rare ones, as they do in production; a
-heavier load adds nothing to a profile but queueing.
+The load is a medium one on purpose. What matters is that the common paths run far more often than the rare ones, as
+they do in production; a heavier load adds nothing to a profile but queueing.
 
-### Coverage
+`test/profile/` is a Maven module of its own, not part of the build. It replays upstream's samples rather than data made
+up here, so it follows the submodule: the test samples of the MAL and LAL rules, each through the protocol its rules
+listen to, the recorded OpenTelemetry Demo trace, the native trace checker fixtures, the AI agent conversations of the
+e2e tests. The GraphQL queries are read from the schema of the running OAP, and asked with names it has data of.
+
+### The Coverage Gate
 
 ```bash
-make profile-coverage
+make profile-coverage                             # of the last recording
+make profile-coverage PGO_PROFILE=<file>,<file>   # of these profiles together
 ```
 
-It counts, for each engine, the classes compiled at build time that ran at least 100 times on data, and names the
-others. A class that never ran gets no profile, and the compiler guesses at it. The command fails when a class is
-neither covered nor listed with a reason in `test/profile/known-gaps.txt`, and when an entry there is no longer true.
+| Zone | Covered when |
+|---|---|
+| TAL, LAL, MAL, OAL, hierarchy rules, meter classes | the class generated from the rule ran on data 100 times |
+| entry points | the gRPC, HTTP or GraphQL query method was called 10 times. A person asks a query now and then, and its work is in the code below it, which the call runs thousands of times |
+| mutations | the GraphQL mutation was called once |
+| providers | an entry point in the package of the module provider was called, or other code there ran 100 times |
 
-To cover a rule, add a case under `test/profile/cases`; none needs a change of the Java code:
+The rest of the hand-written code is not judged: much of it only handles errors, or runs once at boot. The gate fails on
+a name that is neither covered nor listed with a reason in `test/profile/known-gaps.txt`, and on an entry there that is
+no longer true. The classes judged are the ones of the last build here; `LIBS=<directory>` names the jars of another one.
 
-- `lal/*.data.yaml`: the logs of a rule, in the format of upstream's LAL tests
-- `mal/*.data.yaml`: the samples of a rule file, in the format of upstream's MAL tests, used in place of upstream's
-- `otlp/*.json`: a trace as OTLP JSON
-- `queries/*.yaml`: requests with a port, a path, parameters or a body, and variables such as `${service}`
+### Adding a Case
 
-## Publishing a Profile
+| Missing | Case |
+|---|---|
+| a LAL rule | `cases/lal/*.data.yaml`: its logs, in the format of upstream's LAL tests |
+| a MAL rule file | `cases/mal/*.data.yaml`: its samples, in the format of upstream's MAL tests, used in place of upstream's. `script` names the rule file, `otel-rules/vm.yaml` for example |
+| a TAL rule | `cases/otlp/*.json`: a trace as OTLP JSON |
+| an HTTP query | `cases/queries/<api>.yaml`; the file's name goes into `TRAFFIC` |
+| a GraphQL query | nothing, it is read from the schema |
+| a receiver | a `Traffic` class; its name goes into `TRAFFIC` |
+
+A **query API** needs a request per handler method, with parameters that find data, so its traffic must run in the same
+scenario. Variables such as `${service}` are filled with what the OAP has (`Names` lists them):
+
+```yaml
+defaults:
+  port: 12800
+requests:
+  - path: /graph/v1/neighbors
+    params: {service: '${service}', depth: 2}
+```
+
+A **receiver** needs data like its senders', with values that grow, over the protocol they use, for each of its handler
+methods. `Oap` has the gRPC channel and sends HTTP bodies:
+
+```java
+public final class TrackTraffic implements Traffic {
+    private Oap oap;
+
+    @Override
+    public String name() {
+        return "tracks";
+    }
+
+    @Override
+    public long periodMillis() {
+        return 200;
+    }
+
+    @Override
+    public void connect(final Oap oap) {
+        this.oap = oap;
+    }
+
+    @Override
+    public int send(final int round) throws Exception {
+        final String track = "{\"truck\":\"truck-" + round % 20 + "\",\"km\":" + round + "}";
+        oap.send(12800, "/v1/tracks", "application/json", track.getBytes(StandardCharsets.UTF_8));
+        return 1;
+    }
+}
+```
+
+## In a Project of Your Own
+
+A project with this repository as a submodule or a fork, and rules, modules or a storage of its own (see
+[Compiling Your Own Rules](rules-overlay.md)), starts with the profile published here and asks what it misses. That
+takes a compile, not a native build:
+
+```bash
+DISTRO=$PWD/skywalking-graalvm-distro
+$DISTRO/test/profile/registry.sh pull $PWD/profile/ours                       # no login, no make; any directory
+make -C $DISTRO compile RULES_OVERLAY=$PWD/rules
+make -C $DISTRO profile-coverage PGO_PROFILE=$PWD/profile/ours/oap.iprof \
+    EXTENSION_JARS=$PWD/my-receiver/target/my-receiver.jar LIBS=$PWD/my-dist/target/libs
+```
+
+`EXTENSION_JARS` are the jars of your own code: their entry points and providers get zones of their own in the report,
+whatever their packages, and classes in them that never ran are listed, which does not fail the gate. `LIBS` is the
+directory of all jars your image is made of, without it the last build here. When one of your jars has
+`META-INF/oap-graalvm-extension.properties`, its `modules` are the providers that are judged.
+
+- **It misses little that is hot for you**: build with the published profile.
+- **It misses your own rules, receivers, queries or storage**: what it names is the list of cases to write. Record those,
+  and build with both profiles.
+- **Your image is another one**, built with another GraalVM version or for a very different mix of traffic: record a
+  profile of its own and build with that alone.
+
+### Recording Your Own
+
+Write a scenario directory in your repository, with your settings, cases and `Traffic` classes, and run it on your
+instrumented image, with scenarios of this repository if you like:
+
+```bash
+make -C $DISTRO native-image-instrumented docker-native-instrumented RULES_OVERLAY=$PWD/rules DOCKER_IMAGE=my-oap
+make -C $DISTRO record-profile DOCKER_IMAGE=my-oap SCENARIOS=$PWD/profile/scenarios/fleet,mesh OUT_DIR=$PWD/profile/own \
+    BASE_PROFILE=$PWD/profile/ours/oap.iprof
+make -C $DISTRO native-image RULES_OVERLAY=$PWD/rules \
+    PGO_PROFILE=$PWD/profile/ours/oap.iprof,$PWD/profile/own/oap.iprof
+make -C $DISTRO docker-native DOCKER_IMAGE=my-oap
+```
+
+Give absolute paths without spaces: `make -C` resolves a relative one against this repository. Several are separated by
+commas.
+
+| Variable | |
+|---|---|
+| `SCENARIOS` | paths of your scenario directories, names of the ones here |
+| `DOCKER_IMAGE` | the name of your image, without a tag; the instrumented one is `<name>:instrumented`. `OAP_IMAGE` names any other image to run |
+| `OUT_DIR` | where the result goes |
+| `BASE_PROFILE` | profiles the recording will be used together with, counted by the gate |
+| `EXTENSION_JARS`, `LIBS` | as above |
+| `KNOWN_GAPS` | known-gaps files used instead of the one here: start from a copy, as an entry for a rule you excluded fails the gate |
+
+- Relative paths in a scenario's `compose.yml` start at `test/profile`; `${SCENARIO_DIR}` is the scenario's directory.
+  What the traffic has to wait for, such as a sender of yours, goes into `depends_on` of the `traffic` service.
+- A storage of your own is a service with a profile of its name and a health check. `SW_STORAGE` is that name too, unless
+  the file sets another.
+- `Traffic` classes come in a jar in `lib/`, compiled against `test/profile/target/classes` and named in
+  `META-INF/services/org.apache.skywalking.oap.server.graalvm.profile.Traffic`.
+- E2e cases of yours go into an `e2e-cases.txt`; their compose files take the image from `OAP_IMAGE`.
+- The traffic is made for the rule files the image carries in `compiled-rules/`, so an excluded bundled rule gets no data
+  and an added one needs a case.
+
+An image built another way than by `make docker-native-instrumented` works too, as long as it is started the same way
+(`JAVA_OPTS` reaches the binary, `compiled-rules/` is in the working directory). What it was built from goes into the
+profile through its labels; without them the recording warns, and the profile does not say it:
+
+| Label | |
+|---|---|
+| `org.apache.skywalking.native-profile.commit` | the commit of this repository, `-dirty` for uncommitted changes |
+| `org.apache.skywalking.native-profile.submodule` | the commit of `skywalking/` in it |
+| `org.apache.skywalking.native-profile.graalvm` | the GraalVM version |
+| `org.apache.skywalking.native-profile.<name>` | anything else in lower case letters, such as your own `revision` |
+
+### Publishing Your Own
+
+Push to a registry of yours with a login that may write there:
+
+```bash
+export NATIVE_PROFILE_REPOSITORY=registry.example.com/my-oap/native-profile
+REGISTRY_USER=... REGISTRY_TOKEN=... $DISTRO/test/profile/registry.sh push $PWD/profile/own
+$DISTRO/test/profile/registry.sh pull $PWD/profile/own          # the login too, if the registry is private
+```
+
+`push` sets the timestamp and `latest`, as here. `NATIVE_PROFILE_SOURCE=<repository URL>` links the package to its
+repository on GHCR. `localhost:<port>` is spoken to over plain HTTP, to try it out.
+
+### The Skill
+
+`.claude/skills/record-native-profile` is the procedure for an AI agent: it decides between the three ways above, finds
+the cases that are missing and writes them. Link it into your project, so that it follows the submodule:
+
+```bash
+mkdir -p .claude/skills
+ln -s ../../skywalking-graalvm-distro/.claude/skills/record-native-profile .claude/skills/record-native-profile
+```
+
+Or copy the directory, where links are not an option.
+
+## Publishing This Repository's Profile
 
 ```bash
 test/profile/registry.sh publish test/profile/target/profile
@@ -110,6 +286,3 @@ test/profile/registry.sh publish test/profile/target/profile
 This needs a GitHub login that may write to the repository, not one that may write packages. It uploads the profile
 to a draft release and starts the `Publish Native Profile` workflow, which checks it, pushes it to GHCR under its
 timestamp and `latest`, and deletes the draft. A profile recorded from uncommitted changes is refused.
-
-`registry.sh push <dir>` pushes to a registry directly. With `NATIVE_PROFILE_REPOSITORY=localhost:5000/native-profile`
-it does so to a local one, to try a change of the script.

@@ -201,6 +201,8 @@ make -C "$DISTRO" docker-native
   into its container. A build installs its compiled rules into the Maven repository it uses, so builds running at the
   same time with different overlays each need their own.
 - Each build restages the rules from scratch: a build without `RULES_OVERLAY` leaves nothing of an earlier overlay.
+- The image can be optimized with a recorded profile, the published one or your own, which knows your rules:
+  [Building with a Recorded Profile](native-profile.md#in-a-project-of-your-own).
 - To track a new release of this repository, move the submodule and rebuild. A manifest entry that no longer matches
   the bundled files fails the build and names the entry.
 - This repository's CI does the same with `test/e2e/cases/rules-overlay/rules/`, copied out of the checkout: a MAL, a

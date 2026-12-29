@@ -32,8 +32,8 @@ import io.opentelemetry.proto.trace.v1.ScopeSpans;
 import io.opentelemetry.proto.trace.v1.Span;
 import io.opentelemetry.proto.trace.v1.TracesData;
 import java.io.IOException;
-import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -42,21 +42,30 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.UnaryOperator;
+import zipkin2.codec.SpanBytesDecoder;
+import zipkin2.codec.SpanBytesEncoder;
 
 /**
- * The traces under {@code cases/otlp} and the one upstream recorded from the OpenTelemetry Demo, over OTLP and as Zipkin
- * spans, each round with new ids and times. Most copies carry {@code service.layer=OTLP_GENERAL}, which the OTLP trace
- * rules analyze; the rest are only stored, as the traces of a service that does not set it.
+ * The traces under {@code cases/otlp} and the one upstream recorded from the OpenTelemetry Demo, each round with new ids
+ * and times. With {@code service.layer=OTLP_GENERAL} the OTLP trace rules analyze them; without, as the traces of a
+ * service that does not set it, they are only stored. The third form is Zipkin's.
  *
  * <p>A case is OTLP JSON like the recording, with times counted from any start.
  */
 final class OtlpTraces implements Traffic {
-    private static final int COPIES = 5;
+    private static final int COPIES = 4;
 
+    enum Form { ANALYZED, STORED, ZIPKIN }
+
+    private final String name;
+    private final Form form;
     private final Oap oap;
     private final List<TracesData> traces = new ArrayList<>();
 
-    OtlpTraces(final Oap oap, final Path skywalking, final Path cases) throws IOException {
+    OtlpTraces(final String name, final Form form, final Oap oap, final Path skywalking, final Path cases) throws IOException {
+        this.name = name;
+        this.form = form;
         this.oap = oap;
         final List<Path> files = new ArrayList<>(Samples.files(skywalking.resolve(
             "oap-server/server-receiver-plugin/otel-receiver-plugin/src/test/resources/tal"), ".json"));
@@ -70,20 +79,27 @@ final class OtlpTraces implements Traffic {
         }
     }
 
-    /**
-     * OTLP writes ids in hex, where protobuf's JSON form reads bytes as base64.
-     */
     private static void hexIdsToBase64(final JsonElement json) {
+        ids(json, id -> Base64.getEncoder().encodeToString(HexFormat.of().parseHex(id)));
+    }
+
+    /**
+     * OTLP writes ids in hex, where protobuf's JSON form has bytes as base64.
+     */
+    static void base64IdsToHex(final JsonElement json) {
+        ids(json, id -> HexFormat.of().formatHex(Base64.getDecoder().decode(id)));
+    }
+
+    private static void ids(final JsonElement json, final UnaryOperator<String> change) {
         if (json instanceof JsonArray) {
-            json.getAsJsonArray().forEach(OtlpTraces::hexIdsToBase64);
+            json.getAsJsonArray().forEach(element -> ids(element, change));
         } else if (json instanceof JsonObject) {
             final JsonObject object = json.getAsJsonObject();
             for (final String key : List.copyOf(object.keySet())) {
                 if (List.of("traceId", "spanId", "parentSpanId").contains(key)) {
-                    object.addProperty(key, Base64.getEncoder().encodeToString(
-                        HexFormat.of().parseHex(object.get(key).getAsString())));
+                    object.addProperty(key, change.apply(object.get(key).getAsString()));
                 } else {
-                    hexIdsToBase64(object.get(key));
+                    ids(object.get(key), change);
                 }
             }
         }
@@ -91,7 +107,7 @@ final class OtlpTraces implements Traffic {
 
     @Override
     public String name() {
-        return "otlp and zipkin traces";
+        return name;
     }
 
     @Override
@@ -103,23 +119,62 @@ final class OtlpTraces implements Traffic {
     public int send(final int round) throws Exception {
         final TraceServiceGrpc.TraceServiceBlockingStub stub =
             TraceServiceGrpc.newBlockingStub(oap.channel).withDeadlineAfter(60, TimeUnit.SECONDS);
-        int sent = 0;
+        if (form == Form.ZIPKIN) {
+            zipkin(round);
+            return 1;
+        }
         for (final TracesData trace : traces) {
             for (int copy = 0; copy < COPIES; copy++) {
-                final List<ResourceSpans> spans = renew(trace, copy == 0 ? null : "OTLP_GENERAL");
-                stub.export(ExportTraceServiceRequest.newBuilder().addAllResourceSpans(spans).build());
-                sent++;
-                if (copy == 0) {
-                    final HttpResponse<String> zipkin =
-                        oap.post(9411, "/api/v2/spans", "application/json", zipkin(spans).toString());
-                    if (zipkin.statusCode() / 100 != 2) {
-                        throw new IOException("zipkin " + zipkin.statusCode() + " " + zipkin.body());
-                    }
-                    sent++;
-                }
+                stub.export(request(trace));
             }
         }
-        return sent;
+        return traces.size() * COPIES;
+    }
+
+    /**
+     * One of the traces as a request of its own.
+     */
+    ExportTraceServiceRequest request(final int round) {
+        return request(traces.get(round % traces.size()));
+    }
+
+    private ExportTraceServiceRequest request(final TracesData trace) {
+        return ExportTraceServiceRequest.newBuilder()
+            .addAllResourceSpans(renew(trace, form == Form.ANALYZED ? "OTLP_GENERAL" : null)).build();
+    }
+
+    byte[] zipkinJson(final int round) {
+        return zipkin(renew(traces.get(round % traces.size()), null)).toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Mostly the JSON of version 2, now and then each other encoding the collector takes.
+     */
+    private void zipkin(final int round) throws Exception {
+        final byte[] json = zipkinJson(round);
+        final List<zipkin2.Span> spans = SpanBytesDecoder.JSON_V2.decodeList(json);
+        oap.send(9411, "/api/v2/spans", "application/json", json);
+        switch (round % 20) {
+            case 0:
+                oap.send(9411, "/api/v2/spans", "text/plain", json);
+                break;
+            case 1:
+                oap.send(9411, "/api/v2/spans", "application/protobuf", SpanBytesEncoder.PROTO3.encodeList(spans));
+                break;
+            case 2:
+                oap.send(9411, "/api/v2/spans", "application/x-protobuf", SpanBytesEncoder.PROTO3.encodeList(spans));
+                break;
+            case 3:
+                oap.send(9411, "/api/v1/spans", "application/json", SpanBytesEncoder.JSON_V1.encodeList(spans));
+                break;
+            case 4:
+                oap.send(9411, "/api/v1/spans", "text/plain", SpanBytesEncoder.JSON_V1.encodeList(spans));
+                break;
+            case 5:
+                oap.send(9411, "/api/v1/spans", "application/x-thrift", SpanBytesEncoder.THRIFT.encodeList(spans));
+                break;
+            default:
+        }
     }
 
     private static List<ResourceSpans> renew(final TracesData trace, final String layer) {
@@ -221,5 +276,4 @@ final class OtlpTraces implements Traffic {
     private static String hex(final ByteString id) {
         return HexFormat.of().formatHex(id.toByteArray());
     }
-
 }

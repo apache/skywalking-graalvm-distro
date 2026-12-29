@@ -215,7 +215,7 @@ fetch-profile:
 	test/profile/registry.sh pull $(dir $(FETCHED_PROFILE)) $(PROFILE_TAG)
 	@echo "build with it: make native-image PGO_PROFILE=$(FETCHED_PROFILE)"
 
-# Record a profile with the instrumented image: BanyanDB, then Elasticsearch, a few minutes each. The result is
+# Record a profile with the instrumented image, a run for each scenario and storage. The result is
 # test/profile/target/profile/oap.iprof with its coverage report. test/profile/record.sh names the variables that
 # change the run.
 RECORD := M2_REPO="$(if $(strip $(M2_REPO)),$(abspath $(M2_REPO)))" GRAAL_HOME="$(GRAAL_HOME)" \
@@ -227,9 +227,11 @@ record-profile:
 check-native-image:
 	OAP_IMAGE="$${OAP_IMAGE:-$(DOCKER_IMAGE):latest}" $(RECORD) check
 
-# What the profiles in PGO_PROFILE, or else the last recording, cover of the rules compiled last
+# What the profiles in PGO_PROFILE, or else the last recording, cover of the last build (or the jars in the directory
+# LIBS) and of EXTENSION_JARS
 profile-coverage:
-	test/profile/coverage.py --gate $(addprefix --gaps ,$(abspath $(subst $(comma), ,$(KNOWN_GAPS)))) \
+	test/profile/coverage.py --gate $(if $(LIBS),--libs $(abspath $(LIBS))) $(addprefix --gaps ,$(abspath $(subst $(comma), ,$(KNOWN_GAPS)))) \
+		$(addprefix --extension-jar ,$(abspath $(subst $(comma), ,$(EXTENSION_JARS)))) \
 		$(or $(PGO_PROFILES),test/profile/target/profile/oap.iprof)
 
 # Build Linux native image from macOS using Docker.

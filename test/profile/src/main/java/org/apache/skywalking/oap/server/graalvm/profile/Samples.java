@@ -50,7 +50,7 @@ final class Samples {
             return List.of();
         }
         try (Stream<Path> walk = Files.walk(dir)) {
-            return walk.filter(f -> f.toString().endsWith(suffix)).sorted().collect(Collectors.toList());
+            return walk.filter(f -> Files.isRegularFile(f) && f.toString().endsWith(suffix)).sorted().collect(Collectors.toList());
         }
     }
 
