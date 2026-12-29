@@ -41,9 +41,9 @@ annotations tell what it was recorded from (the commits of this repository and o
 version); `make fetch-profile` prints them. With another GraalVM version, the format of the profile decides: another
 major version of it fails the build (`incompatible with the profile version`), another minor one is accepted.
 
-An image built with a profile is compiled at `-O3`, where an exception the JVM itself throws, such as a
-`NullPointerException`, can lose the top frames of its stack trace: the log then says `Stack trace is imprecise` and
-names the build option that keeps them.
+An image built with a profile is compiled at `-O3`, which by default drops top frames, or gives a wrong line, in the
+stack trace of an exception the JVM itself throws, such as a `NullPointerException`. The build keeps these stack traces
+exact, for 3% of the binary's size.
 
 ## Recording a Profile
 

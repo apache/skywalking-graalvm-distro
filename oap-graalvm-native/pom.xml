@@ -141,6 +141,10 @@
                         <configuration>
                             <buildArgs combine.children="append">
                                 <buildArg>--pgo=${pgo.profile}</buildArg>
+                                <!-- A profile turns -O3 on, which drops the top frames and line numbers of a
+                                     NullPointerException's stack trace; keeping them costs 3% of the binary's size -->
+                                <buildArg>-H:+UnlockExperimentalVMOptions</buildArg>
+                                <buildArg>-H:-ReduceImplicitExceptionStackTraceInformation</buildArg>
                             </buildArgs>
                         </configuration>
                     </plugin>
