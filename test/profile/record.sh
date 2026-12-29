@@ -52,6 +52,9 @@ fail() {
 
 compose() { docker compose --profile "$STORAGE" --profile traffic "$@"; }
 
+# With every profile: `down` leaves the containers of one that is not named running
+clean() { docker compose --profile banyandb --profile elasticsearch --profile traffic down --volumes --remove-orphans >/dev/null 2>&1; }
+
 label() { docker image inspect --format "{{index .Config.Labels \"org.apache.skywalking.native-profile.$1\"}}" "$OAP_IMAGE"; }
 
 case $MODE in
@@ -88,7 +91,7 @@ record() {
     export STORAGE=$1
     local oap started=$SECONDS
     log "$STORAGE: starting"
-    compose down --volumes --remove-orphans >/dev/null 2>&1
+    clean
     compose up --detach --wait "$STORAGE" >/dev/null 2>&1
     compose up --detach --wait oap >/dev/null 2>&1 || { compose logs oap | tail -50 >&2; fail "the OAP did not start"; }
     log "$STORAGE: $DURATION s of traffic"
@@ -113,7 +116,7 @@ mkdir -p "$OUT"
 rm -f "$OUT"/*
 STORAGE=${STORAGES%% *}
 TRAFFIC_FAILED=
-trap 'compose down --volumes --remove-orphans >/dev/null 2>&1' EXIT
+trap clean EXIT
 timestamp=$(date -u +%Y%m%dT%H%M%SZ)
 inputs=()
 for storage in $STORAGES; do
