@@ -99,7 +99,7 @@ readonly OUT
 # The runs of a scenario, a line each: <scenario>-<storage>, or <scenario>-<case> of e2e cases
 runs_of() (
     if [ -f "$1/e2e-cases.txt" ]; then
-        while read -r case _; do
+        while read -r case _ || [ -n "$case" ]; do
             [[ -z $case || $case = \#* ]] || echo "$(basename "$1")-$(basename "$case")"
         done <"$1/e2e-cases.txt"
     else
@@ -123,7 +123,7 @@ for scenario in "${scenarios[@]}"; do
         for command in e2e yq swctl; do
             command -v "$command" >/dev/null || fail "no $command on the PATH, which $FOUND/e2e-cases.txt needs"
         done
-        while read -r case _; do
+        while read -r case _ || [ -n "$case" ]; do
             [[ -z $case || $case = \#* ]] || [ -f "$FOUND/$case/e2e.yaml" ] ||
                 fail "no such file or directory: $FOUND/$case/e2e.yaml"
         done <"$FOUND/e2e-cases.txt"
@@ -249,7 +249,7 @@ e2e_cases() {
     export SW_AGENT_JDK_VERSION=${SW_AGENT_JDK_VERSION:-17}
     # The tool names its Compose project by it, or else the same for every run on this machine
     export GITHUB_RUN_ID=$COMPOSE_PROJECT_NAME-e2e
-    while read -r case reason <&3; do
+    while read -r case reason <&3 || [ -n "$case" ]; do
         [[ -n $case && $case != \#* ]] || continue
         run=$(basename "$dir")-$(basename "$case")
         started=$SECONDS

@@ -185,6 +185,13 @@ esac
         for path in earlier:
             self.assertFalse(os.path.exists(path), path)
 
+    def test_reads_a_last_line_that_does_not_end(self):
+        self.write("cases/e2e-cases.txt", "../agent a real agent")
+        code, printed, _ = self.check("cases")
+        self.assertNotEqual(0, code)
+        self.assertIn("cases: left out", printed)
+        self.assertNotIn("nothing to run", printed)
+
     def test_touches_only_a_project_of_its_own(self):
         self.write("fleet/scenario.env", "TRAFFIC=agents\n")
         code, printed, calls = self.check("fleet", COMPOSE_PROJECT_NAME="theirs")
