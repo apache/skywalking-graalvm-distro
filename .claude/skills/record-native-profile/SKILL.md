@@ -297,7 +297,8 @@ have different garbage collectors.
 
 The second names the conditions that went a way in that load which no scenario ever took. It is the sharper of the two: all
 methods can be known, and a setting or a shape of data still missing. Judge each as in step 3. Both have to be recorded with
-images of the same build, or conditions that only moved are listed too. This is also the quickest
+images of the same build, or conditions that only moved are listed too. The load of a test
+is light: with it add `LEAST=20`, or the little it does is not listed. This is also the quickest
 way to find what a deployment does that nobody thought of when reading the code.
 
 ## 6. Build and check an image

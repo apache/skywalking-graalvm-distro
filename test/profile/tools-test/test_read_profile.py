@@ -121,7 +121,7 @@ class ReadProfileTest(unittest.TestCase):
 
     def test_list_is_of_the_classes_and_runs_asked_for(self):
         self.assertIn(" 0 conditions", " " + self.read("--in", "other")[1].strip())
-        self.assertIn(" 0 conditions", " " + self.read("--min-runs", "100000")[1].strip())
+        self.assertIn(" 0 conditions", " " + self.read("--least", "100000")[1].strip())
 
     def test_other_load_shows_the_ways_the_profile_never_saw(self):
         other = profile(self.path("other.iprof"), {READ: 10_000, RULE: 2_000}, ways=[
@@ -131,7 +131,7 @@ class ReadProfileTest(unittest.TestCase):
         self.assertIn("isReady: goes on 600 | to line 8 9,400; the profile: goes on 0 | to line 8 90,000", text)
         self.assertIn("1 conditions on 1 lines", text)
         self.assertIn("knows 95.04% of the 12,100 ways", text)
-        self.assertIn(" 0 conditions", " " + self.read("--other-load", other, "--min-taken", "1000")[1].strip())
+        self.assertIn(" 0 conditions", " " + self.read("--other-load", other, "--least", "1000")[1].strip())
 
     def test_other_load_shows_what_the_profile_never_reached(self):
         other = profile(self.path("other.iprof"), {READ: 10_000}, ways=[(READ, 19, {40: 100, 42: 9_900})])

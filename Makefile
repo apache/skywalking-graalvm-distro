@@ -242,9 +242,10 @@ profile-coverage:
 
 # The same profiles over the code they were recorded from: which way each condition went in the methods CODE names, or of
 # all that ran often the ones that always went one way, or the ways OTHER_LOAD went that the profiles never saw. CLASSES is
-# a regular expression on the classes of these lists, SOURCES the source trees of a project's own code
+# a regular expression on the classes of these lists, LEAST how often is often, SOURCES the source trees of a project's
+# own code
 read-profile:
-	@test/profile/read_profile.py $(addprefix --code ,$(subst $(comma), ,$(CODE))) $(if $(CLASSES),--in '$(CLASSES)') \
+	@test/profile/read_profile.py $(addprefix --code ,$(subst $(comma), ,$(CODE))) $(if $(CLASSES),--in '$(CLASSES)') $(if $(LEAST),--least $(LEAST)) \
 		$(if $(OTHER_LOAD),--other-load $(abspath $(OTHER_LOAD))) \
 		$(if $(LIBS),--libs $(abspath $(LIBS))) $(addprefix --source ,$(abspath $(subst $(comma), ,$(SOURCES)))) \
 		$(addprefix --extension-jar ,$(abspath $(subst $(comma), ,$(EXTENSION_JARS)))) \

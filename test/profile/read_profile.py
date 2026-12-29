@@ -19,9 +19,9 @@ way the code that ran went, so that a case can be written for the way it never t
   --code <class>[.<method>]  the methods of a class: how often each was called, and at every condition how often it went
                              on or jumped to which line, and the types a call met there. "never reached" is a condition
                              the data did not come to
-  without --code             the conditions that ran --min-runs times and always went one way, those run most first.
-                             --in <regular expression> takes the classes of one path
-  --other-load <iprof>       of a load nobody recorded for, the conditions that went --min-taken times a way the profiles
+  without --code             the conditions that ran --least times (50,000) and always went one way, those run most
+                             first. --in <regular expression> takes the classes of one path
+  --other-load <iprof>       of a load nobody recorded for, the conditions that went --least times (500) a way the profiles
                              never saw, and the share of all its ways that they know. Of an image of the same build: a
                              condition is known by its place in the bytecode
 
@@ -358,9 +358,8 @@ def main():
     parser.add_argument("--code", action="append", default=[], metavar="CLASS[.METHOD]")
     parser.add_argument("--in", dest="wanted", type=re.compile, default=re.compile(""), metavar="CLASSES",
                         help="those to list, a regular expression on the full name")
-    parser.add_argument("--min-runs", type=int, default=50_000, help="(default 50000)")
     parser.add_argument("--other-load", action="append", default=[], metavar="IPROF")
-    parser.add_argument("--min-taken", type=int, default=500, help="(default 500)")
+    parser.add_argument("--least", type=int, help="(default 50000, or 500 of another load; less for a light one)")
     parser.add_argument("--nulls", action="store_true", help="list the null checks too")
     parser.add_argument("--libs", default=coverage.LIBS, help="the jars of the image (default those of the last build)")
     parser.add_argument("--extension-jar", action="append", default=[], help="a jar of the project's own")
@@ -380,9 +379,9 @@ def main():
         for name in names:
             show(name, only, code, profile)
     if options.other_load:
-        not_taken(code, profile, Profile(options.other_load), options.wanted, options.nulls, options.min_taken)
+        not_taken(code, profile, Profile(options.other_load), options.wanted, options.nulls, options.least or 500)
     elif not options.code:
-        one_sided(code, profile, options.wanted, options.nulls, options.min_runs)
+        one_sided(code, profile, options.wanted, options.nulls, options.least or 50_000)
 
 
 if __name__ == "__main__":

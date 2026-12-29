@@ -220,7 +220,8 @@ working directory when it is stopped with `SIGTERM`.
 all `com.oracle.svm.core` classes of a garbage collector, the two images were built with different ones.
 
 The second prints the conditions that went a way in that load which the recording never took, such as those behind a setting
-that no scenario has. Record both with images of the same build: a condition is known by its place in the bytecode.
+that no scenario has. Record both with images of the same build: a condition is known by its place in the bytecode. `LEAST=<n>` is how often
+one has to go such a way to be listed, 500 times by default; take 20 for a light load, such as an e2e case.
 
 ### Adding a Case
 
