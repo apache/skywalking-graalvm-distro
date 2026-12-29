@@ -491,7 +491,15 @@ final class MetricSamples implements Traffic {
             out.write(header.array());
             out.write(body);
             out.flush();
-            new DataInputStream(socket.getInputStream()).readFully(new byte[13]);
+            final DataInputStream in = new DataInputStream(socket.getInputStream());
+            in.readFully(header.array());
+            final byte[] answer = new byte[header.getInt(5)];
+            in.readFully(answer);
+            final String text = new String(answer, StandardCharsets.UTF_8);
+            // How many metrics it made of agent data, and how many it could not
+            if (text.contains("processed: 0;") || text.contains("failed: ") && !text.contains("failed: 0;")) {
+                throw new IOException("Zabbix data not taken: " + text);
+            }
         }
     }
 }

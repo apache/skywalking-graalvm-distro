@@ -44,11 +44,12 @@ final class HttpQueries implements Queries {
     private final Oap oap;
     private final Names names;
     private final List<Map<String, Object>> requests = new ArrayList<>();
-    private final Answers answers = new Answers(Set.of());
+    private final Answers answers;
 
     HttpQueries(final Oap oap, final Names names, final Path file) throws IOException {
         this.oap = oap;
         this.names = names;
+        answers = new Answers(oap, Set.of());
         name = file.getFileName().toString().replace(".yaml", "");
         final Map<String, Object> yaml = Samples.yaml(file);
         for (final Object request : Samples.list(yaml.get("requests"))) {
@@ -93,6 +94,8 @@ final class HttpQueries implements Queries {
                 return answers.asked(title, ask(request, names.entity(Samples.text(request.getOrDefault("layer", "GENERAL")))));
             } catch (UnknownValueException e) {
                 unknown = e.getMessage();
+            } catch (IOException e) {
+                return answers.asked(title, e.toString());
             }
         }
         answers.notAsked(title, unknown);

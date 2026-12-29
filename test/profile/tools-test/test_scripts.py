@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -99,7 +100,10 @@ class RegistryTest(unittest.TestCase):
                 out.write(broken)
                 out.flush()
                 self.assert_refused("not a whole profile")
-        for text in "{}", "[1]", '{"types": [], "methods": [], "callCountProfiles": []}':
+        for text in ("{}", "[1]", '{"types": [], "methods": [], "callCountProfiles": []}',
+                     '{"version": "1.1.0", "types": true, "methods": true, "callCountProfiles": true}',
+                     '{"version": "1.1.0", "types": [{"id": 1, "name": "A"}], "methods": [{"id": 1, "name": "a", "signature": [1, 1]}], '
+                     '"callCountProfiles": [{"ctx": "2:0", "records": [5]}]}'):
             with self.subTest(text):
                 self.write(text, self.path("other"))
                 self.pack(self.path("other"))
@@ -120,22 +124,42 @@ class RegistryTest(unittest.TestCase):
 
 class RecordTest(unittest.TestCase):
     def setUp(self):
-        # A copy of the script with a docker and a mvnw that only write down how they were called
+        # A copy of the script, with a docker and other tools that only write down how they were called
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.directory = temporary.name
         self.calls = self.write("calls", "")
         self.write("tree/test/profile/cases/a.yaml", "")
-        shutil.copy(os.path.join(PROFILE, "record.sh"), os.path.join(self.directory, "tree/test/profile"))
+        for script in "record.sh", "e2e_setup.py":
+            shutil.copy(os.path.join(PROFILE, script), os.path.join(self.directory, "tree/test/profile"))
         self.write("tree/test/e2e/script/env", "SW_BANYANDB_COMMIT=1\nSW_AI_SESSIONIZER_COMMIT=2\n")
         self.write("tree/mvnw", "#!/bin/sh\n")
         self.write("bin/docker", '''#!/bin/sh
 echo "$COMPOSE_PROJECT_NAME $*" >>"$CALLS"
 case "$*" in
+    "cp "*default.iprof*) for to; do :; done; echo profile >"$to" ;;
     "cp "*) for to; do :; done; mkdir "$to" ;;
+    # Of the e2e cases, the first one runs another image
+    "ps "*"-1 --filter"*) ;;
+    "ps "*) echo 1 ;;
+    *"/case/docker-compose.yml config "*) cat "$CASE" ;;
+    *" config "*) echo '{"services": {"traffic": {"profiles": ["traffic"], "depends_on": {"oap": {}}, "environment": {}}}}' ;;
     *" ps "*) echo "1 oap $OAP_IMAGE" ;;
 esac
 ''')
+        # It prints what it reads from JSON as JSON, a string in quotes, but not with -r
+        self.write("bin/yq", '''#!/bin/sh
+[ "$1" = -r ] && shift || quote=\\"
+case "$1" in
+    .setup.env) echo compose ;;
+    .setup.file) echo docker-compose.yml ;;
+    .setup.init*) echo ../env ;;
+    *OAP_HOST) echo "${quote}gateway${quote}" ;;
+esac
+''')
+        self.write("bin/swctl", "#!/bin/sh\n")
+        self.write("bin/e2e", "#!/bin/sh\necho 3 passed\n")
+        self.write("graal/bin/native-image-utils", "#!/bin/sh\n")
 
     def write(self, name, text):
         path = os.path.join(self.directory, name)
@@ -145,8 +169,8 @@ esac
         os.chmod(path, 0o755)
         return path
 
-    def check(self, scenario, **environment):
-        done = subprocess.run([os.path.join(self.directory, "tree/test/profile/record.sh"), "check"],
+    def check(self, scenario, mode="check", **environment):
+        done = subprocess.run([os.path.join(self.directory, "tree/test/profile/record.sh"), mode],
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env={
                                   **os.environ, "PATH": f"{self.directory}/bin:{os.environ['PATH']}", "CALLS": self.calls,
                                   "OUT_DIR": f"{self.directory}/out", "SCENARIOS": f"{self.directory}/{scenario}",
@@ -184,6 +208,51 @@ esac
             self.assertTrue(os.path.exists(path), path)
         for path in earlier:
             self.assertFalse(os.path.exists(path), path)
+
+    def test_case_that_runs_another_image_fails_and_the_next_one_records(self):
+        for name in "other", "ours":
+            self.write(f"{name}/e2e.yaml", "")
+        self.write("cases/e2e-cases.txt", "../other names its image\n../ours takes it from OAP_IMAGE\n")
+        self.write("tree/test/profile/coverage.py", "#!/bin/sh\n")
+        code, printed, _ = self.check("cases", "record", LIBS=self.directory, GRAAL_HOME=f"{self.directory}/graal")
+        self.assertNotEqual(0, code)
+        self.assertIn("cases-other: no container of ", printed)
+        self.assertIn("failed in: cases-other,", printed)
+        self.assertTrue(os.path.exists(f"{self.directory}/out/cases-ours.iprof"))
+        self.assertFalse(os.path.exists(f"{self.directory}/out/oap.iprof.zst"))
+
+    def test_takes_the_setup_of_an_e2e_case(self):
+        self.write("case/e2e.yaml", "")
+        self.write("fleet/scenario.env", "E2E_SETUP=../case\nTRAFFIC=agents\n")
+        case = self.write("case.json", json.dumps({"services": {
+            "db": {"image": "db", "networks": {"e2e": None}}, "gateway": {"image": "oap:own", "networks": {"e2e": None}}}}))
+        code, printed, calls = self.check("fleet", CASE=case, OAP_IMAGE="oap:own", OAP_CPUSET="1", STORAGE_CPUSET="2",
+                                          STORAGES="elasticsearch")
+        self.assertEqual(0, code, printed)
+        up = next(call for call in calls if " up " in call)
+        self.assertIn(f"--env-file {self.directory}/fleet/../case/../env -f {self.directory}/fleet/../case/docker-compose.yml", up)
+        with open(up.split(" -f ")[2].split()[0]) as setup:
+            services = json.load(setup)["services"]
+        self.assertEqual({"db": {"cpuset": "2"}, "gateway": {"cpuset": "1"}},
+                         {name: services[name] for name in ("db", "gateway")})
+        self.assertEqual({"profiles": ["traffic"], "environment": {"OAP_HOST": "gateway"}, "networks": {"e2e": None}},
+                         services["traffic"])
+        self.assertTrue([call for call in calls if " up " in call and call.endswith("--wait gateway")])
+        self.assertTrue(os.path.exists(f"{self.directory}/out/fleet-case-traffic.log"))
+        code, printed, _ = self.check("fleet", CASE=case, OAP_IMAGE="oap:other")
+        self.assertNotEqual(0, code)
+        self.assertIn("no service of the e2e case runs oap:other", printed)
+
+    def test_replaces_no_profile_it_is_recorded_on_top_of(self):
+        self.write("fleet/scenario.env", "TRAFFIC=agents\n")
+        for name in "oap.iprof", "fleet-banyandb.iprof":
+            base = self.write(f"out/{name}", "base")
+            other = self.write("other.iprof", "other")
+            code, printed, _ = self.check("fleet", BASE_PROFILE=f"{other},{base}")
+            self.assertNotEqual(0, code)
+            self.assertIn(f"would replace {base}", printed)
+            self.assertTrue(os.path.exists(base))
+            os.remove(base)
 
     def test_reads_a_last_line_that_does_not_end(self):
         self.write("cases/e2e-cases.txt", "../agent a real agent")

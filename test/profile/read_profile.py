@@ -126,13 +126,17 @@ def conditions(code, pool):
     def u2(at):
         return code[at] << 8 | code[at + 1]
 
-    instructions, at = {}, 0
+    instructions, switches, at = {}, {}, 0
     while at < len(code):
         operation, start = code[at], at
         if operation in SWITCHES:
             at += 4 - at % 4
-            low, high = struct.unpack_from(">ii", code, at + 4)
-            at += 12 + 4 * (high - low + 1) if operation == 0xAA else 8 + 8 * low
+            default, low, high = struct.unpack_from(">iii", code + bytes(4), at)
+            # A table has an offset for each number from low to high, a lookup so many pairs of a number and an offset
+            offsets, step, count = (at + 12, 4, high - low + 1) if operation == 0xAA else (at + 12, 8, low)
+            switches[start] = {start + default, *(start + struct.unpack_from(">i", code, offsets + step * i)[0]
+                                                  for i in range(count))}
+            at += 12 + 4 * count if operation == 0xAA else 8 + 8 * count
         elif operation == 0xC4:
             at += 6 if code[at + 1] == 0x84 else 4
         else:
@@ -171,7 +175,7 @@ def conditions(code, pool):
             if operation in SWITCHES or not (code[following] in (3, 4) and code[following + 1] == 0xA7
                                              and code[jump] in (3, 4)):
                 found[at] = Condition(following, " ".join(words[-6:]), operation in NULLS,
-                                      {way for way in {following, jump} if throws(way)} if operation in IFS else set())
+                                      {way for way in switches.get(at, {following, jump}) if throws(way)})
         if operation in ENDS:
             words = []
     return found
@@ -340,8 +344,9 @@ def not_taken(code, profile, other, wanted, nulls, least):
         seen = profile.ways.get((key, at), {})
         new = {way for way, count in counts.items()
                if count and way >= 0 and (way not in seen or way in never(seen))}
-        all_ += sum(counts.values())
-        known += sum(count for way, count in counts.items() if way not in new)
+        # Where a negative one led is not known, so neither whether the profile has it
+        all_ += sum(count for way, count in counts.items() if way >= 0)
+        known += sum(count for way, count in counts.items() if way >= 0 and way not in new)
         taken = sum(counts[way] for way in new)
         # One of 100 is what lays the code out differently
         if taken >= least and taken * 100 >= sum(counts.values()):

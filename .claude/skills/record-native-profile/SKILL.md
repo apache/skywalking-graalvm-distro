@@ -168,6 +168,7 @@ its test samples, or what its agents really send, without names, addresses or ke
 | a DAO method (`queries <storage>`) | the query that reaches it | find its callers; the arguments decide which method a service takes |
 | a worker, a bulk writer | its stream's data | a kind of record or metric nothing sends |
 | what only a real agent does | a directory in `e2e-cases.txt` with the reason | its compose file takes the image from `OAP_IMAGE` |
+| a setup an e2e case has, under load | `E2E_SETUP=<path of the case>` in `scenario.env` | the case's compose file as it is, with `TRAFFIC` sent into it; never copy the case |
 | a setting that turns code on | `compose.yml` of a scenario | |
 
 `docs/native-profile.md` has an example of a query file and of a `Traffic` class under "Adding a Case". In the distro
@@ -236,7 +237,7 @@ Read `<scenario>-<storage>-traffic.log` in the output directory (`$DISTRO/test/p
 
 - **`failed`**, once for rounds and once for calls: the data did not arrive, so its part of the profile is missing. Fix
   that first; a few in a hundred, at the start, are none. The recording fails when half of a kind's did, and names the
-  kind in the last line, `failed: ...`.
+  kind in the line `failed: ...`.
 - **`never answered`**: a query was asked and never had a success, or its answer told of an error inside. Is it a wrong
   case, a limit of the storage (add its `status` to the case), or a bug of the native image? Ask a JVM OAP the same to
   tell. A native-only failure is a finding to report, not a line to delete. `never answered, as known` is
@@ -246,6 +247,46 @@ Read `<scenario>-<storage>-traffic.log` in the output directory (`$DISTRO/test/p
 - **An error in the OAP's log for a query that answered** is a finding too: some answers hide it.
 - **`<scenario>-<storage>-oap.log`**: `failed to run` names a MAL expression its sample does not fit. Some errors are
   meant: upstream's checker fixtures have malformed segments on purpose (`UNRECOGNIZED`, `For input string: "abc"`).
+- **`rounds` far below `planned`, or `the OAP lost data`** at the end: the load is too high, see below.
+
+### How much payload
+
+The load has to be production's in kind and in its proportions, not in its rate. Measured with the scenario `mesh` (4,000
+access logs/s, agents, meters and queries for three minutes, the OAP on 8 CPUs), recorded again with another load:
+
+| The other load | Compared with `mesh` |
+|---|---|
+| a quarter of the rate | too little: it lacks a way that `mesh` went, and three that four times the rate went, such as a top-N list that is full |
+| twice, four times the rate | five new ways and one, most by chance: an alarm fired, the OAP booted late in a minute. 0.3% and 0.6% of all branch runs went otherwise |
+| eight times the rate | the OAP lost 166,000 metrics, the log sender did 246 of 1,435 rounds and GraphQL 22 of 141: what it starves counts for little in the profile |
+| the same rate for eight minutes | 21 new ways: alarms that fired, their events, timers, metadata that is looked up again. With them it knew all that four times the rate did |
+
+So decide in this order:
+
+1. **Kinds.** Step 3. No rate makes up for a shape that nobody sends.
+2. **Time and state.** At least three minutes for a scenario, as metrics are stored by the minute and queries begin after 75
+   seconds, and more than five for the one with alarms and timers. Dozens of services whose names come back, so that caches
+   hit and lists fill up.
+3. **Rate, not too low.** Start with the `TRAFFIC` of the nearest scenario here. Then record once more with twice the data
+   for twice the time, and ask what that knows and your recording does not:
+
+   ```bash
+   make -C $DISTRO record-profile SCENARIOS=<yours> OUT_DIR=<dir>/more BASE_PROFILE=<recorded>[,<base>] RATE=2 DURATION=<twice its own>
+   make -C $DISTRO read-profile PGO_PROFILE=<recorded>[,<base>] OTHER_LOAD=<dir>/more/oap.iprof [EXTENSION_JARS=... SOURCES=...] [LIBS=...]
+   ```
+
+   Compare with all profiles you build with: what one scenario lacks, another one often has. **It is enough when the list
+   names nothing on a hot path.** What it does name is judged as in step 3: a state that takes time wants a longer
+   `DURATION`, a shape wants a case, and only what comes with the amount wants a higher rate in `TRAFFIC`.
+4. **Rate, not too high.** `rounds` close to `planned` for every kind, and `the OAP lost nothing`. Otherwise give the OAP
+   more CPUs or lower the rates; the image that records is slower than the one you ship.
+5. **The proof** is a load nobody recorded for, at the end of step 5, and after that the CPU, in step 6.
+
+**On top of an e2e setup.** The requests of an e2e case, one every few seconds, show that something works. They make
+nothing hot: `simple-java-agent` ran a twelfth of the calls of `mesh`. Where the setup is what you want, a real agent, a
+gateway, several OAPs, name the case in `scenario.env` (`E2E_SETUP=<path from the scenario>`) and choose `TRAFFIC` and
+`DURATION` as above. The recording starts the case's compose file as it is, without its trigger and checks, and sends the
+load into it. Do not copy the case, and do not raise the rate of its trigger.
 
 ## 5. The coverage gate
 

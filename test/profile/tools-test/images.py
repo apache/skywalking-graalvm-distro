@@ -114,6 +114,7 @@ def profile(path, calls, ways=(), met=()):
     with open(path, "w") as out:
         numbers = {called: number for number, called in enumerate(calls, 1)}
         json.dump({
+            "version": "1.1.0",
             "conditionalProfiles": [
                 {"ctx": f"{numbers[called]}:{at}<999:1",
                  "records": [n for i, (to, count) in enumerate(counts_.items()) for n in (to, i, count)]}

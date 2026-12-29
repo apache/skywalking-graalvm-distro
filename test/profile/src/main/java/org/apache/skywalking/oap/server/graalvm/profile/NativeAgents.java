@@ -69,7 +69,7 @@ final class NativeAgents implements Traffic {
     static final int SERVICES = 20;
     static final int INSTANCES = 2;
     private static final int TRACES = 25;
-    private static final String[] RESOURCES = {"carts", "orders", "users", "items", "prices", "stocks", "search", "pay"};
+    static final String[] RESOURCES = {"carts", "orders", "users", "items", "prices", "stocks", "search", "pay"};
 
     private final Oap oap;
     private final SplittableRandom random;
@@ -129,21 +129,25 @@ final class NativeAgents implements Traffic {
         return KeyStringValuePair.newBuilder().setKey(key).setValue(value).build();
     }
 
-    private static String endpoint(final int resource) {
+    static String endpoint(final int resource) {
         return "GET:/api/v1/" + RESOURCES[resource] + "/{id}";
     }
 
     List<SegmentObject> trace(final int sequence) {
+        return trace(sequence, System.currentTimeMillis() - 200, 20 + random.nextInt(80), random.nextInt(RESOURCES.length));
+    }
+
+    /**
+     * @param entered which of the endpoints it calls
+     */
+    List<SegmentObject> trace(final int sequence, final long start, final int millis, final int entered) {
         final int all = SERVICES * INSTANCES;
         final int caller = sequence % all;
         final int callee = (caller * 7 + 3 + random.nextInt(3)) % all;
         final String traceId = Long.toHexString(random.nextLong()) + ".1." + sequence;
         final String peer = "10.0.0." + (callee + 1) + ":8080";
-        final int millis = 20 + random.nextInt(80);
-        final long start = System.currentTimeMillis() - 200;
         final boolean error = random.nextInt(50) == 0;
         final int called = random.nextInt(RESOURCES.length);
-        final int entered = random.nextInt(RESOURCES.length);
         final boolean cacheWrite = random.nextInt(4) == 0;
 
         final SegmentObject first = segment(traceId, ".a", caller)

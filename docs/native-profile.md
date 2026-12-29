@@ -87,12 +87,12 @@ make record-profile                # about 50 minutes
 of the submodule, the GraalVM version), which the profile takes over.
 
 `make record-profile` runs `test/profile/record.sh`: one run of the instrumented OAP for each scenario and storage, each
-writing its own profile. The profiles are merged into the one that is published. Every recording has a Compose project of
-its own, named in the first line it prints, and touches nothing outside it. Pick scenarios with
-`SCENARIOS=mesh,cluster`; `DURATION` and `STORAGES` replace what they say, for a quick try. The script's header has all
-variables. The CPUs of the OAP, the storage and the load can be pinned with `OAP_CPUSET`, `STORAGE_CPUSET` and
-`LOAD_CPUSET`, such as `0-7,24-31`; on a shared machine, keep them on separate physical cores. They do not reach the
-containers of e2e cases, whose compose files would need a `cpuset` of their own.
+writing its own profile. The profiles are merged into the one that is published. Every recording has a Compose project
+of its own, named in the first line it prints, and touches nothing outside it. Pick scenarios with
+`SCENARIOS=mesh,cluster`; `DURATION` and `STORAGES` replace what they say, for a quick try, and `RATE` multiplies the
+rates of the data. The script's header has all variables. The CPUs of the OAP, the storage and the load can be pinned
+with `OAP_CPUSET`, `STORAGE_CPUSET` and `LOAD_CPUSET`, such as `0-7,24-31`; on a shared machine, keep them on separate
+physical cores. They do not reach the containers of e2e cases, whose compose files would need a `cpuset` of their own.
 
 The run needs Docker, with limits that add up to 18 CPUs and 26 GB (the cluster scenario: 24 CPUs and 36 GB), `zstd` and
 Python 3. The `e2e` scenario also needs [`e2e`](https://github.com/apache/skywalking-infra-e2e), `swctl` and `yq` on the
@@ -133,13 +133,31 @@ one typical use, which is what makes its code hot, and one brings the rest of th
 | `scenario.env` | `STORAGES`, `DURATION`, `TRAFFIC` (names, `name*2` for twice the rate; a wrong one prints them all) and `COVERS`, what this profile alone has to cover: regular expressions on the names of the coverage report |
 | `compose.yml` | optional: the OAP's settings and more services, merged into `test/profile/docker-compose.yml` |
 | `cases/`, `lib/` | optional: cases added to `test/profile/cases`, and jars with traffic of your own |
-| `e2e-cases.txt` | instead of all these: directories of e2e cases, with the reason for each |
+| `e2e-cases.txt` | instead of all these: directories of e2e cases, with the reason for each. They run as they are, with the few requests they send |
+
+**The setup of an e2e case, with this load.** An e2e case has a setup worth recording, such as a real agent, a gateway or
+several OAPs, but its own requests are few: one every few seconds, enough to test and not to make code hot. Name the case in
+`scenario.env` instead of copying it, and the recording starts its compose file as it is, then sends `TRAFFIC` into it:
+
+```bash
+E2E_SETUP=../../../e2e/cases/simple-java-agent
+DURATION=180
+TRAFFIC="agents agent-polls logs graphql mqe"
+```
+
+The path starts at the scenario's directory. The case has to run on Compose and take the OAP's image from `OAP_IMAGE`, as
+those in `test/e2e/cases` do. Its trigger and its checks do not run. `STORAGES` is not used, the case has a storage of its
+own, and the files of the run are named `<scenario>-<case>`.
 
 Not covered: TLS, on the gRPC and HTTP ports and towards the storage. It takes certificates, and clients that use them. An
 OAP that ends TLS itself runs code this profile does not know; let a proxy do it, or record a scenario of your own.
 
 The load is a medium one on purpose. What matters is that the common paths run far more often than the rare ones, as
-they do in production; a heavier load adds nothing to a profile but queueing.
+they do in production. Four times the data went one way in the OAP's code that the recording of `mesh` did not know, eight
+times the data overloaded the OAP, but five more minutes at the same rate went 21: alarms, timers, caches that expire. The
+traffic's log ends with the rounds each kind did against those planned, and with what the OAP lost, which is how a load
+that is too high shows. `RATE=2` sends twice the data, of every kind but the queries, to see whether a load is enough; the
+skill has the procedure.
 
 `test/profile/` is a Maven module of its own, not part of the build. It replays upstream's samples rather than data made
 up here, so it follows the submodule: the test samples of the MAL and LAL rules, each through the protocol its rules
@@ -157,10 +175,10 @@ make profile-coverage PGO_PROFILE=<file>,<file>   # of these profiles together
 |---|---|
 | TAL, LAL, MAL and hierarchy rules, OAL dispatchers and metrics, meter classes | the class generated from the rule ran on data 100 times. Of OAL each metric, as a filter may keep every source of its dispatcher from it |
 | aggregation and persistence | the worker, stream processor, remote client or handler between nodes, or bulk writer took data 100 times |
-| queries `<storage>` | the public method of a DAO of that storage was called once. For every storage the profile ran on; one it did not is missing among the providers |
+| queries `<storage>` | the public method of a DAO of that storage was called once. For every storage the profile ran on; one it did not is missing among the providers. A DAO of your own outside the package of a storage provider is in `own queries elsewhere` |
 | entry points | the gRPC, HTTP or GraphQL query method, or the Netty or Kafka handler was called 10 times. A person asks a query now and then, and its work is in the code below it, which the call runs thousands of times |
 | mutations | the GraphQL mutation was called once |
-| providers | the module provider started, and an entry point in its package was called, or other code there ran 100 times. A provider's package inside it is judged alone |
+| providers | the module provider started, and an entry point in its package was called, or other code there ran 100 times. A provider's package inside it is judged alone. One that no jar has is missing |
 
 The zones are read from the class files of the image's jars, so new code shows up by itself. The rest of the hand-written
 code is not judged: much of it only handles errors, or runs once at boot. The gate fails on a name that is neither covered
@@ -300,7 +318,8 @@ make -C $DISTRO profile-coverage PGO_PROFILE=$PWD/profile/ours/oap.iprof \
 `EXTENSION_JARS` are the jars of your own code: their entry points, providers, workers and DAOs get zones of their own in
 the report (`own entry points`), whatever their packages, and classes in them that never ran are listed, which does not
 fail the gate. `LIBS` is the directory of all jars your image is made of, without it the last build here. When one of your
-jars has `META-INF/oap-graalvm-extension.properties`, its `modules` are the providers that are judged.
+jars has `META-INF/oap-graalvm-extension.properties`, its `modules` are the providers that are judged, and one the jars do
+not have is missing: name the jar that has it too.
 
 - **It misses little that is hot for you**: build with the published profile.
 - **It misses your own rules, receivers, queries or storage**: what it names is the list of cases to write. Record those,

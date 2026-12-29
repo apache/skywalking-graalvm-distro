@@ -174,6 +174,37 @@ class CoverageTest(unittest.TestCase):
         self.calls[base + ".start()V"] = 1
         self.assert_passes()
 
+    def test_providers_that_share_their_start(self):
+        base = RECEIVER + "BaseProvider"
+        self.classes[base] = {"parent": PROVIDER, "methods": [method("start")], "access": 0x0421}
+        for name in "First", "Second":
+            self.classes.update(module(RECEIVER, name, name.lower(), start=False, parent=base))
+            self.classes[f"{RECEIVER}{name}Provider"]["methods"].append(method("prepare"))
+            self.services.append(f"{RECEIVER}{name}Provider")
+        self.calls.update({base + ".start()V": 1, RECEIVER + "FirstProvider.prepare()V": 1,
+                           RECEIVER + "SecondProvider.name()Ljava/lang/String;": 9})
+        self.assertNotIn("      first/first (", self.assert_missing("second/second"))
+        self.calls.update({base + ".start()V": 2, RECEIVER + "SecondProvider.prepare()V": 1})
+        self.assert_passes()
+
+    def test_provider_no_jar_has(self):
+        self.services.append("com.example.TrackProvider")
+        self.assertIn("name its jar with --extension-jar", self.assert_missing("com.example.TrackProvider"))
+
+    def test_rule_with_a_dollar_in_its_name(self):
+        rule = METRICS + "customer$region"
+        self.generated += [rule, METRICS + "SampleCpmMetrics$_forEach"]
+        self.assertNotIn("_forEach", self.assert_missing("customer$region"))
+        self.calls[rule + ".id0()V"] = 100
+        self.assert_passes()
+
+    def test_own_query_dao_outside_its_providers_package(self):
+        own = {"com.example.query.TrackDAO": {"interfaces": [CORE + "storage.DAO"], "methods": [method("track")]}}
+        path = jar(self.path("own.jar"), own)
+        self.assertIn("own queries elsewhere", self.assert_missing("TrackDAO.track", "--extension-jar", path))
+        self.calls["com.example.query.TrackDAO.track()V"] = 1
+        self.assert_passes("--extension-jar", path)
+
     def test_storage_that_did_not_run(self):
         del self.calls[STORAGE + "StorageProvider.start()V"]
         printed = self.assert_missing("storage/sample")
@@ -222,6 +253,10 @@ class CoverageTest(unittest.TestCase):
         code, printed = self.gate("--other-load", other, "--min-known", "99.6")
         self.assertEqual(1, code, printed)
         self.assertIn(SKYWALKING + "Sampler.pick", printed)
+        # The calls of two overloads add up
+        other = profile(self.path("other.iprof"), {**{call: 1000 for call in CALLS}, SKYWALKING + "Sampler.pick()V": 50,
+                                                   SKYWALKING + "Sampler.pick(I)V": 50})
+        self.assertIn("99.10% went to methods this knows", self.gate("--other-load", other)[1])
 
     def test_schema(self):
         spec = importlib.util.spec_from_file_location("coverage", os.path.join(PROFILE, "coverage.py"))

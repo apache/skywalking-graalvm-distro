@@ -26,6 +26,7 @@ import java.util.Base64;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import org.apache.skywalking.apm.network.language.agent.v3.SegmentObject;
 import org.apache.skywalking.apm.network.language.agent.v3.SpanObject;
 import org.apache.skywalking.apm.network.language.agent.v3.TraceSegmentReportServiceGrpc;
@@ -118,18 +119,21 @@ final class ProfilingTasks implements Traffic {
     }
 
     private Task trace(final int instance, final String serviceId) throws Exception {
-        final List<SegmentObject> trace = agents.trace(instance);
+        final int resource = instance % NativeAgents.RESOURCES.length;
+        final Task task = new Task();
+        task.id = created("mutation($s: ID!, $e: String!) {r: createProfileTask(creationRequest: {serviceId: $s, "
+            + "endpointName: $e, duration: 1, minDurationThreshold: 0, dumpPeriod: " + DUMP_PERIOD + ", maxSamplingCount: 5}) "
+            + "{errorReason id}}", Map.of("s", serviceId, "e", NativeAgents.endpoint(resource)));
+        // The agent has the task, and a request that lasts as long as its snapshots
+        final int millis = SNAPSHOTS * DUMP_PERIOD + 50;
+        TimeUnit.MILLISECONDS.sleep(millis + 100);
+        final List<SegmentObject> trace = agents.trace(instance, System.currentTimeMillis() - millis, millis, resource);
+        final SegmentObject profiled = trace.get(0);
+        task.segment = profiled;
         final StreamObserver<SegmentObject> segments =
             TraceSegmentReportServiceGrpc.newStub(oap.channel).collect(oap.ignore());
         trace.forEach(segments::onNext);
         segments.onCompleted();
-
-        final Task task = new Task();
-        final SegmentObject profiled = trace.get(0);
-        task.segment = profiled;
-        task.id = created("mutation($s: ID!, $e: String!) {r: createProfileTask(creationRequest: {serviceId: $s, "
-            + "endpointName: $e, duration: 1, minDurationThreshold: 0, dumpPeriod: " + DUMP_PERIOD + ", maxSamplingCount: 5}) "
-            + "{errorReason id}}", Map.of("s", serviceId, "e", entry(profiled).getOperationName()));
         final StreamObserver<ThreadSnapshot> snapshots =
             ProfileTaskGrpc.newStub(oap.channel).collectSnapshot(oap.ignore());
         for (int i = 0; i < SNAPSHOTS; i++) {

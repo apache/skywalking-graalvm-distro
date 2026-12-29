@@ -26,6 +26,9 @@ import java.util.ServiceLoader;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * The load of one scenario: the kinds of traffic it selects, data first, then queries while the data keeps coming. It
@@ -33,11 +36,19 @@ import java.util.concurrent.atomic.LongAdder;
  * succeed, or none of its queries answered: its part of the profile would be missing.
  *
  * <p>Environment: {@code TRAFFIC} (names separated by spaces, {@code name*2} for twice the rate and {@code name*0.1} for a
- * tenth), {@code OAP_HOST}, {@code DURATION} and {@code QUERIES_AFTER} in seconds, {@code SKYWALKING} (the submodule),
- * {@code RULES} (the rule files of the image), {@code CASES}, {@code KAFKA} (the broker of the Kafka traffic) and
- * {@code ALL_ANSWER} ({@code true} to exit with 1 when a single query never answered too).
+ * tenth), {@code RATE} (of all data, on top of these), {@code OAP_HOST}, {@code DURATION} and {@code QUERIES_AFTER} in
+ * seconds, {@code SKYWALKING} (the submodule), {@code RULES} (the rule files of the image), {@code CASES}, {@code KAFKA}
+ * (the broker of the Kafka traffic) and {@code ALL_ANSWER} ({@code true} to exit with 1 when a single query never answered
+ * too).
  */
 public final class ProfileTraffic {
+    /**
+     * What the OAP counts when it gets more than it can take. The ways it goes then would be the hot ones of the profile.
+     */
+    private static final Pattern LOST = Pattern.compile(
+        "^(metrics_aggregator_abandon|persistence_timer_bulk_error_count|remote_out_error_count"
+            + "|watermark_circuit_breaker_break_count)(?:_total)?(?:\\{.*})? (\\S+)$", Pattern.MULTILINE);
+
     /**
      * Makes one kind of traffic for the OAP that counts its calls.
      */
@@ -51,6 +62,7 @@ public final class ProfileTraffic {
         private final long periodNanos;
         private final LongAdder sent = new LongAdder();
         private final LongAdder rounds = new LongAdder();
+        private volatile long planned;
         private final LongAdder failed = new LongAdder();
         private final LongAdder millis = new LongAdder();
         private volatile String error = "";
@@ -62,7 +74,8 @@ public final class ProfileTraffic {
         }
 
         private boolean failed() {
-            return rounds.sum() == 0 || failed.sum() * 2 > rounds.sum() || oap.succeeded.sum() * 2 < oap.calls.sum()
+            final long calls = oap.calls.sum();
+            return rounds.sum() == 0 || failed.sum() * 2 >= rounds.sum() || calls > 0 && oap.succeeded.sum() * 2 <= calls
                 || traffic instanceof Queries && ((Queries) traffic).answers().none();
         }
     }
@@ -139,8 +152,12 @@ public final class ProfileTraffic {
             final Oap counted = oap.counted();
             final Traffic one = traffic.of(counted);
             one.connect(counted);
-            (data.containsKey(nameAndRate[0]) ? senders : askers)
-                .add(new Counter(one, counted, nameAndRate.length > 1 ? Double.parseDouble(nameAndRate[1]) : 1));
+            final double rate = nameAndRate.length > 1 ? Double.parseDouble(nameAndRate[1]) : 1;
+            if (data.containsKey(nameAndRate[0])) {
+                senders.add(new Counter(one, counted, rate * Double.parseDouble(env("RATE", "1"))));
+            } else {
+                askers.add(new Counter(one, counted, rate));
+            }
         }
 
         final List<Thread> threads = new ArrayList<>();
@@ -166,7 +183,25 @@ public final class ProfileTraffic {
         // The last calls are still on their way
         oap.channel.shutdown().awaitTermination(10, TimeUnit.SECONDS);
         senders.addAll(askers);
-        return report(senders);
+        final boolean complete = report(senders);
+        System.out.printf("%s%n", lost());
+        return complete;
+    }
+
+    private String lost() {
+        final Map<String, Double> lost = new TreeMap<>();
+        try {
+            final Matcher counts = LOST.matcher(oap.get(1234, "/metrics", Map.of()).body());
+            while (counts.find()) {
+                lost.merge(counts.group(1), Double.parseDouble(counts.group(2)), Double::sum);
+            }
+        } catch (Exception e) {
+            return "the OAP does not tell what it lost: no telemetry on port 1234, " + e;
+        }
+        lost.values().removeIf(count -> count == 0);
+        return lost.isEmpty() ? "the OAP lost nothing"
+            : "the OAP lost data, the load is too high for it: " + lost.entrySet().stream().map(
+                one -> String.format("%s %.0f", one.getKey(), one.getValue())).collect(Collectors.joining(", "));
     }
 
     /**
@@ -176,12 +211,12 @@ public final class ProfileTraffic {
      */
     private static boolean report(final List<Counter> counters) {
         final List<String> failed = new ArrayList<>();
-        System.out.printf("%-24s %10s %8s %9s %8s %10s %8s  %s%n", "traffic", "sent", "rounds", "ms/round", "failed", "calls",
-                          "failed", "last error");
+        System.out.printf("%-24s %10s %8s %8s %9s %8s %10s %8s  %s%n", "traffic", "sent", "rounds", "planned", "ms/round",
+                          "failed", "calls", "failed", "last error");
         for (final Counter counter : counters) {
             final long calls = counter.oap.calls.sum();
-            System.out.printf("%-24s %10d %8d %9d %8d %10d %8d  %s%n", counter.traffic.name(), counter.sent.sum(),
-                              counter.rounds.sum(), counter.millis.sum() / Math.max(1, counter.rounds.sum()),
+            System.out.printf("%-24s %10d %8d %8d %9d %8d %10d %8d  %s%n", counter.traffic.name(), counter.sent.sum(),
+                              counter.rounds.sum(), counter.planned, counter.millis.sum() / Math.max(1, counter.rounds.sum()),
                               counter.failed.sum(), calls, calls - counter.oap.succeeded.sum(),
                               counter.error.isEmpty() ? counter.oap.error : counter.error);
             if (counter.failed()) {
@@ -212,6 +247,7 @@ public final class ProfileTraffic {
     }
 
     private static void run(final Counter counter, final long end) {
+        counter.planned = 1 + Math.max(0, end - System.nanoTime()) / counter.periodNanos;
         for (int round = 0; ; round++) {
             final long started = System.nanoTime();
             if (started > end) {
@@ -220,7 +256,8 @@ public final class ProfileTraffic {
             counter.rounds.increment();
             try {
                 counter.sent.add(counter.traffic.send(round));
-            } catch (Exception e) {
+            } catch (Throwable e) {
+                // An Error too, such as a class that a jar of a scenario lacks: the thread would end without a word
                 counter.failed.increment();
                 counter.error = String.valueOf(e).lines().findFirst().orElse("");
             }
@@ -237,7 +274,7 @@ public final class ProfileTraffic {
         }
         try {
             counter.traffic.finish();
-        } catch (Exception e) {
+        } catch (Throwable e) {
             counter.failed.increment();
             counter.error = String.valueOf(e);
         }

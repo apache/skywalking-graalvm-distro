@@ -202,7 +202,7 @@ native-image: compile
 # -XX:ProfilesDumpFile names). Never the image to ship.
 native-image-instrumented: compile
 	@mkdir -p $(dir $(INSTRUMENTED_FROM)) && \
-		commit=$$(git describe --always --abbrev=40 --match=NONE --dirty) && submodule=$$(git -C skywalking rev-parse HEAD) && \
+		commit=$$(git rev-parse HEAD)$$([ -z "$$(git status --porcelain)" ] || echo -dirty) && submodule=$$(git -C skywalking rev-parse HEAD) && \
 		printf 'commit=%s\nsubmodule=%s\ngraalvm=%s\n' "$$commit" "$$submodule" "$(GRAAL_HOME_VERSION)" > $(INSTRUMENTED_FROM).new
 	$(MVN) package -pl oap-graalvm-native -Pnative,pgo-instrument -DskipTests $(HOST_MVN_ARGS)
 	@mv $(INSTRUMENTED_FROM).new $(INSTRUMENTED_FROM)

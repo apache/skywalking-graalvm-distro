@@ -25,6 +25,9 @@
 #                  ProfileTraffic), COVERS (regular expressions of what its profile has to cover)
 #   compose.yml    optional: the OAP's settings and more services, merged into docker-compose.yml. A storage of your own
 #                  is a service with a profile of its own name. Relative paths start here, ${SCENARIO_DIR} is the scenario
+#                  With E2E_SETUP in scenario.env, the directory of an e2e case (from the scenario): the case's own compose
+#                  file instead of docker-compose.yml, as it is, with the traffic in its network. The case's trigger and
+#                  checks do not run, STORAGES is not used, and relative paths in compose.yml start at the case
 #   cases/         optional: laid out like cases/ here and added to it; a file of the same name replaces the one here
 #   lib/           optional: jars with your own Traffic
 #   e2e-cases.txt  instead of all these: e2e cases to run, a directory (from the scenario) and the reason on each line
@@ -32,6 +35,8 @@
 #   SCENARIOS       names of scenarios here or paths of yours, separated by commas (default: all here)
 #   STORAGES, DURATION
 #                   instead of what the scenarios say, for a quick try
+#   RATE            how much of the data to send, of every kind but the queries: 2 for twice as much (default 1). A recording
+#                   at twice the rate tells whether the load is enough, see the skill record-native-profile
 #   OAP_IMAGE       the image to run (default skywalking-oap-native:instrumented)
 #   OUT_DIR         where the result goes (default target/profile here, target/check for a check)
 #   OAP_CPUSET, STORAGE_CPUSET, LOAD_CPUSET
@@ -54,7 +59,7 @@ ROOT=$(cd ../.. && pwd)
 MODE=${1:-record}
 ONLY_STORAGES=${STORAGES:-}
 ONLY_DURATION=${DURATION:-}
-export OAP_IMAGE=${OAP_IMAGE:-skywalking-oap-native:instrumented}
+export OAP_IMAGE=${OAP_IMAGE:-skywalking-oap-native:instrumented} RATE=${RATE:-1}
 timestamp=$(date -u +%Y%m%dT%H%M%SZ)
 # A name of this run alone, never the environment's or a scenario's: whatever has it is stopped, read and removed below
 COMPOSE_PROJECT_NAME=native-profile-$(tr '[:upper:]' '[:lower:]' <<<"$timestamp")-$$
@@ -103,8 +108,9 @@ runs_of() (
             [[ -z $case || $case = \#* ]] || echo "$(basename "$1")-$(basename "$case")"
         done <"$1/e2e-cases.txt"
     else
-        STORAGES=banyandb
+        STORAGES=banyandb E2E_SETUP=
         . "$1/scenario.env"
+        [ -z "$E2E_SETUP" ] || STORAGES=$(basename "$E2E_SETUP") ONLY_STORAGES=
         for storage in ${ONLY_STORAGES:-$STORAGES}; do echo "$(basename "$1")-$storage"; done
     fi
 )
@@ -119,6 +125,13 @@ for scenario in "${scenarios[@]}"; do
     DIRS+=("$FOUND")
     if [ ! -f "$FOUND/e2e-cases.txt" ]; then
         [ -f "$FOUND/scenario.env" ] || fail "no scenario.env or e2e-cases.txt in $FOUND"
+        setup=$(E2E_SETUP=; . "$FOUND/scenario.env"; echo "$E2E_SETUP")
+        if [ -n "$setup" ]; then
+            command -v yq >/dev/null || fail "no yq on the PATH, which E2E_SETUP in $FOUND/scenario.env needs"
+            [ -f "$FOUND/$setup/e2e.yaml" ] || fail "no such file or directory: $FOUND/$setup/e2e.yaml"
+            [ "$(yq '.setup.env' "$FOUND/$setup/e2e.yaml")" = compose ] ||
+                fail "$FOUND/$setup/e2e.yaml has no setup with Docker Compose"
+        fi
     elif [ "$MODE" = record ]; then
         for command in e2e yq swctl; do
             command -v "$command" >/dev/null || fail "no $command on the PATH, which $FOUND/e2e-cases.txt needs"
@@ -142,6 +155,18 @@ find_paths "${KNOWN_GAPS:-}"
 for path in ${PATHS[@]+"${PATHS[@]}"}; do COVERAGE+=(--gaps "$path"); done
 find_paths "${BASE_PROFILE:-}"
 BASES=(${PATHS[@]+"${PATHS[@]}"})
+# What an earlier recording left in OUT, removed before the first run. Only the files this script writes, as the directory
+# is the caller's
+STALE=("$OUT"/oap.iprof{,.zst,.properties} "$OUT/coverage.txt")
+while read -r run; do
+    # With a number each, when a run has more than one OAP
+    STALE+=("$OUT/$run"{,-[0-9],-[0-9][0-9]}{.iprof,-oap.log} "$OUT/$run"{-traffic,-e2e}.log)
+done <<<"$runs"
+for path in "${STALE[@]}"; do
+    for base in ${BASES[@]+"${BASES[@]}"}; do
+        [ ! "$base" -ef "$path" ] || fail "this recording would replace $base, which BASE_PROFILE names: take another OUT_DIR"
+    done
+done
 
 docker image inspect "$OAP_IMAGE" >/dev/null 2>&1 || fail "no image $OAP_IMAGE"
 WORKDIR=$(docker image inspect --format '{{.Config.WorkingDir}}' "$OAP_IMAGE")
@@ -152,20 +177,23 @@ LABEL=org.apache.skywalking.compiling-policy
 LABELS=$(docker image inspect --format '{{range $k, $v := .Config.Labels}}{{println $k "=" $v}}{{end}}' "$OAP_IMAGE" |
     sed -n "s/^${LABEL//./\\.}\.\([a-z]*\) = \(.*\)/\1=\2/p")
 
-COMPOSE_FILES=(-f docker-compose.yml)
+COMPOSE=(docker compose -f docker-compose.yml)
 E2E=()
 E2E_CASE=
 
 # With every profile: `down` leaves the containers of one that is not named running
 clean() {
-    local attempt
+    local attempt left=true
     # Again when it fails: a signal to all processes at once, as when a service is stopped, may end this one too
     for attempt in 1 2 3; do
-        docker compose "${COMPOSE_FILES[@]}" --profile '*' down --volumes --remove-orphans --rmi local >/dev/null 2>&1 && break
+        "${COMPOSE[@]}" --profile '*' down --volumes --remove-orphans --rmi local >/dev/null 2>&1 &&
+            left= && break
         sleep 1
     done
+    [ -z "$left" ] || echo "WARNING: could not remove the containers of the Compose project $COMPOSE_PROJECT_NAME" >&2
     docker rm --force "$COMPOSE_PROJECT_NAME-rules" >/dev/null 2>&1 || true
-    [ ! -f "$E2E_CASE" ] || (cd "$ROOT" && "${E2E[@]}" cleanup -c "$E2E_CASE") >/dev/null 2>&1 || true
+    [ ! -f "$E2E_CASE" ] || (cd "$ROOT" && "${E2E[@]}" cleanup -c "$E2E_CASE") >/dev/null 2>&1 ||
+        echo "WARNING: could not remove the containers of the Compose project $GITHUB_RUN_ID" >&2
     rm -f "$E2E_CASE"
 }
 trap 'trap "" INT TERM HUP; clean' EXIT
@@ -210,6 +238,8 @@ collect() {
     for oap in "$@"; do
         number=$((number + 1))
         name=$run$([ $# = 1 ] || echo "-$number")
+        # As of a case fleet with two OAPs, and a case fleet-1
+        [ ! -e "$OUT/$name-oap.log" ] || fail "another OAP has the name $name already: rename the directory of a case"
         docker logs "$oap" >"$OUT/$name-oap.log" 2>&1
         if [ "$MODE" = record ]; then
             docker cp --quiet "$oap:$WORKDIR/default.iprof" "$OUT/$name.iprof" || fail "no profile: see $OUT/$name-oap.log"
@@ -219,21 +249,43 @@ collect() {
     done
 }
 
+# COMPOSE: the setup of an e2e case, with the traffic
+e2e_setup() {
+    local case=$1 files=$RECORDING/$RUN variables
+    variables=$(yq '.setup.init-system-environment // ""' "$case/e2e.yaml")
+    # The versions in its own file, not those exported above
+    COMPOSE=(env -u SW_BANYANDB_COMMIT -u SW_AI_SESSIONIZER_COMMIT docker compose
+        ${variables:+--env-file "$case/$variables"} -f "$case/$(yq '.setup.file' "$case/e2e.yaml")")
+    docker compose -f docker-compose.yml --profile '*' config --format json >"$files/here.json"
+    "${COMPOSE[@]}" config --format json >"$files/case.json"
+    ./e2e_setup.py "$files/here.json" "$files/case.json" >"$files/setup.json" || fail "cannot use $case"
+    COMPOSE+=(-f "$files/setup.json")
+}
+
+# Arguments: the scenario, and its storage or else the name of the e2e case whose setup it takes
 load() {
     export SCENARIO_DIR=$1 STORAGE=$2
     local run oaps started=$SECONDS
     run=$(basename "$SCENARIO_DIR")-$STORAGE
-    log "$run: $DURATION s of $(tr -s ' \n' '  ' <<<"$TRAFFIC")"
+    log "$run: $DURATION s$([ "$RATE" = 1 ] || echo " at $RATE times the rate") of $(tr -s ' \n' '  ' <<<"$TRAFFIC")"
     export RUN=$run
     mkdir -p "$RECORDING/$run/lib"
     cp -R cases "$RECORDING/$run/cases"
     [ ! -d "$SCENARIO_DIR/cases" ] || cp -R "$SCENARIO_DIR/cases/." "$RECORDING/$run/cases/"
     [ ! -d "$SCENARIO_DIR/lib" ] || cp -R "$SCENARIO_DIR/lib/." "$RECORDING/$run/lib/"
-    COMPOSE_FILES=(-f docker-compose.yml)
-    [ ! -f "$SCENARIO_DIR/compose.yml" ] || COMPOSE_FILES+=(-f "$SCENARIO_DIR/compose.yml")
-    local compose=(docker compose "${COMPOSE_FILES[@]}" --profile "$STORAGE" --profile traffic)
     clean
-    "${compose[@]}" up --detach --wait "$STORAGE" >"$OUT/$run-traffic.log" 2>&1 || fail "$STORAGE did not start: see $OUT/$run-traffic.log"
+    COMPOSE=(docker compose -f docker-compose.yml)
+    [ -z "$E2E_SETUP" ] || e2e_setup "$SCENARIO_DIR/$E2E_SETUP"
+    [ ! -f "$SCENARIO_DIR/compose.yml" ] || COMPOSE+=(-f "$SCENARIO_DIR/compose.yml")
+    local compose=("${COMPOSE[@]}" --profile "$STORAGE")
+    if [ -n "$E2E_SETUP" ]; then
+        # All of it, as something may depend on the OAP, and then the OAP until it is ready
+        "${compose[@]}" up --detach >"$OUT/$run-traffic.log" 2>&1 && "${compose[@]}" up --detach --no-recreate --wait \
+            "$(yq -r '.services.traffic.environment.OAP_HOST' "$RECORDING/$run/setup.json")" >>"$OUT/$run-traffic.log" 2>&1
+    else
+        "${compose[@]}" up --detach --wait "$STORAGE" >"$OUT/$run-traffic.log" 2>&1
+    fi || fail "$STORAGE did not start: see $OUT/$run-traffic.log"
+    compose+=(--profile traffic)
     # Starts what it depends on, the OAP first of all
     "${compose[@]}" run --rm traffic >>"$OUT/$run-traffic.log" 2>&1 || FAILED="$FAILED $run"
     sed -n '/^traffic  /,$p' "$OUT/$run-traffic.log"
@@ -245,19 +297,21 @@ load() {
 
 # Runs each case, but stops and reads its OAPs before the cleanup
 e2e_cases() {
-    local dir=$1 case reason run started oaps
+    local dir=$1 case reason run started oaps number=0
     export SW_AGENT_JDK_VERSION=${SW_AGENT_JDK_VERSION:-17}
-    # The tool names its Compose project by it, or else the same for every run on this machine
-    export GITHUB_RUN_ID=$COMPOSE_PROJECT_NAME-e2e
     while read -r case reason <&3 || [ -n "$case" ]; do
         [[ -n $case && $case != \#* ]] || continue
         run=$(basename "$dir")-$(basename "$case")
         started=$SECONDS
+        number=$((number + 1))
+        # The tool names its Compose project by it, or else the same for every run on this machine. One for each case: what
+        # a cleanup left would be taken for an OAP of the next one
+        export GITHUB_RUN_ID=$COMPOSE_PROJECT_NAME-$(basename "$dir" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9')-$number
         log "$run: $reason"
         mkdir "$RECORDING/$run"
         E2E=(e2e --work-dir "$RECORDING/$run" --log-dir "$RECORDING/$run/logs")
         # Next to the original, as its paths are relative to it
-        E2E_CASE=$dir/$case/.e2e-record.yaml
+        E2E_CASE=$dir/$case/.$COMPOSE_PROJECT_NAME.yaml
         yq '.cleanup.on = "never"' "$dir/$case/e2e.yaml" >"$E2E_CASE"
         # The tool exits with 0 as well when it checked nothing
         if ! (cd "$ROOT" && "${E2E[@]}" run -c "$E2E_CASE") >"$OUT/$run-e2e.log" 2>&1 ||
@@ -277,13 +331,8 @@ e2e_cases() {
     done 3<"$dir/e2e-cases.txt"
 }
 
-# What an earlier recording left, all before the first run: none removes what another one wrote. Only the files this
-# script writes, as the directory is the caller's
-rm -f "$OUT/oap.iprof" "$OUT/oap.iprof.zst" "$OUT/oap.iprof.properties" "$OUT/coverage.txt"
-while read -r run; do
-    # With a number each, when a run has more than one OAP
-    rm -f "$OUT/$run"{,-[0-9],-[0-9][0-9]}{.iprof,-oap.log} "$OUT/$run"{-traffic,-e2e}.log
-done <<<"$runs"
+# All before the first run: none removes what another one wrote
+rm -f "${STALE[@]}"
 PROFILES=()
 FAILED=
 RUNS=
@@ -302,11 +351,15 @@ for dir in "${DIRS[@]}"; do
     if [ -f "$dir/e2e-cases.txt" ]; then
         e2e_cases "$dir"
     else
-        STORAGES=banyandb DURATION=300 TRAFFIC=
+        STORAGES=banyandb DURATION=300 TRAFFIC= E2E_SETUP=
         . "$dir/scenario.env"
         DURATION=${ONLY_DURATION:-$DURATION}
         export TRAFFIC DURATION
-        for storage in ${ONLY_STORAGES:-$STORAGES}; do load "$dir" "$storage"; done
+        if [ -n "$E2E_SETUP" ]; then
+            load "$dir" "$(basename "$E2E_SETUP")"
+        else
+            for storage in ${ONLY_STORAGES:-$STORAGES}; do load "$dir" "$storage"; done
+        fi
     fi
     if [ "$MODE" = record ] && [ -n "$COVERS" ]; then
         "${COVERAGE[@]}" --covers "$COVERS" "${PROFILES[@]:$before}" || UNCOVERED="$UNCOVERED $(basename "$dir")"
@@ -336,5 +389,6 @@ zstd -q -19 -T4 -f "$OUT/oap.iprof" -o "$OUT/oap.iprof.zst"
     echo "timestamp=$timestamp"
     [ -z "$LABELS" ] || echo "$LABELS"
     echo "scenarios=${RUNS# }"
+    [ "$RATE" = 1 ] || echo "rate=$RATE"
 } >"$OUT/oap.iprof.properties"
 log "profile: $(du -h "$OUT/oap.iprof" | cut -f1), compressed $(du -h "$OUT/oap.iprof.zst" | cut -f1)"

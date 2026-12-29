@@ -95,6 +95,7 @@ services:
       CASES: "/recording/${RUN}/cases"
       TRAFFIC: "${TRAFFIC:-}"
       DURATION: "${DURATION:-300}"
+      RATE: "${RATE:-1}"
       ALL_ANSWER: "${ALL_ANSWER:-false}"
     depends_on:
       oap:

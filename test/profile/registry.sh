@@ -202,7 +202,11 @@ check() {
     zstd -q -d -c "$zst" | python3 -c '
 import json, sys
 profile = json.load(sys.stdin)
-sys.exit(not all(profile[key] for key in ("types", "methods", "callCountProfiles")))' 2>/dev/null ||
+types = {one["id"] for one in profile["types"] if one["name"]}
+methods = {one["id"] for one in profile["methods"] if one["name"] and types.issuperset(one["signature"])}
+calls = profile["callCountProfiles"]
+sys.exit(not (profile["version"] and types and methods and calls and sum(one["records"][0] for one in calls) > 0
+              and all(int(one["ctx"].split(":")[0]) in methods for one in calls)))' 2>/dev/null ||
         fail "$zst is not a whole profile"
     echo "$zst: the profile of $timestamp, recorded from ${commit:-an unknown commit}"
 }

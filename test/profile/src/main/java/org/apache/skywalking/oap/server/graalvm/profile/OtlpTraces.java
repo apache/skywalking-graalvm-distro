@@ -24,6 +24,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.protobuf.ByteString;
 import com.google.protobuf.util.JsonFormat;
+import io.opentelemetry.proto.collector.trace.v1.ExportTracePartialSuccess;
 import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
 import io.opentelemetry.proto.collector.trace.v1.TraceServiceGrpc;
 import io.opentelemetry.proto.common.v1.AnyValue;
@@ -127,7 +128,10 @@ final class OtlpTraces implements Traffic {
         }
         for (final TracesData trace : traces) {
             for (int copy = 0; copy < COPIES; copy++) {
-                stub.export(request(trace));
+                final ExportTracePartialSuccess partial = stub.export(request(trace)).getPartialSuccess();
+                if (partial.getRejectedSpans() > 0) {
+                    throw new IOException(partial.getRejectedSpans() + " spans rejected: " + partial.getErrorMessage());
+                }
             }
         }
         return traces.size() * COPIES;
@@ -180,15 +184,16 @@ final class OtlpTraces implements Traffic {
     }
 
     private static List<ResourceSpans> renew(final TracesData trace, final String layer) {
-        long first = Long.MAX_VALUE;
+        long last = 0;
         for (final ResourceSpans resource : trace.getResourceSpansList()) {
             for (final ScopeSpans scope : resource.getScopeSpansList()) {
                 for (final Span span : scope.getSpansList()) {
-                    first = Math.min(first, span.getStartTimeUnixNano());
+                    last = Math.max(last, span.getEndTimeUnixNano());
                 }
             }
         }
-        final long shift = (System.currentTimeMillis() - 1000) * 1_000_000 - first;
+        // It has just ended
+        final long shift = (System.currentTimeMillis() - 100) * 1_000_000 - last;
         final long mask = ThreadLocalRandom.current().nextLong();
         final List<ResourceSpans> renewed = new ArrayList<>();
         for (final ResourceSpans original : trace.getResourceSpansList()) {

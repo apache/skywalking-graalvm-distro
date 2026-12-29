@@ -207,15 +207,19 @@ class Classes:
                         self.generated.append(name)
                     elif path in extensions or name.startswith("org.apache.skywalking."):
                         self.files[name], self.jar[name] = parse(jar.read(entry)), path
-        # The module/provider pair of every provider class
-        self.providers = {}
+        # The module/provider pair of every provider class, and those that cannot be judged: missing, whatever they did
+        self.providers, self.unknown = {}, set()
         for name, path in services.items():
             if name not in self.files:
-                print(f"WARNING: {name} is not judged, name its jar with --extension-jar: {path}", file=sys.stderr)
+                print(f"WARNING: cannot judge {name}, name its jar with --extension-jar: {path}", file=sys.stderr)
+                self.unknown.add(name)
             elif not shipped or self.pair(name) in shipped:
                 self.providers[name] = self.pair(name)
-        for pair in sorted(shipped - set(self.providers.values())):
-            print(f"WARNING: no jar has the provider {pair} that {EXTENSION} names", file=sys.stderr)
+        if shipped:
+            # Only these are in the image, and of these the pair is known
+            self.unknown = shipped - set(self.providers.values())
+            for pair in sorted(self.unknown):
+                print(f"WARNING: no jar has the provider {pair} that {EXTENSION} names", file=sys.stderr)
 
     def pair(self, provider):
         """How application.yml and the accepted modules name it, module/provider."""
@@ -350,11 +354,17 @@ def main():
 
     # zone -> {name: its calls}, and what is enough
     zones = collections.OrderedDict()
+    generated = set(classes.generated)
+
+    def is_closure(name):
+        """Those of an expression ($_forEach...) run with it. A rule may have a $ in its name too."""
+        return any(name[:at.start()] in generated for at in re.finditer(r"\$", name))
+
     for zone, package, entry in RULE_ZONES:
-        # The closures of an expression ($_forEach...) run with it
         zones[zone] = args.min_runs, {
             name[len(package):]: sum(count for (method, _), count in calls[name].items() if method in entry)
-            for name in classes.generated if name.startswith(package) and not re.search(r"[.$]", name[len(package):])}
+            for name in classes.generated
+            if name.startswith(package) and "." not in name[len(package):] and not is_closure(name)}
     entry_points = list(classes.entry_points())
     for what, found in ("generated rules", classes.generated), ("entry points", entry_points), ("providers", classes.providers):
         if not found:
@@ -362,11 +372,24 @@ def main():
     called = {(name, (method, descriptor)) for name, method, descriptor, _ in entry_points
               if calls[name][method, descriptor] >= args.min_calls}
 
-    def starts(provider):
-        """How often the provider started, or for one that inherits its start(), any that does."""
+    def starter(provider):
+        """The class whose start() it has."""
         while provider in classes.files and all(method != "start" for method, _, _ in classes.files[provider].methods):
             provider = classes.files[provider].parents[0]
-        return calls[provider]["start", "()V"]
+        return provider
+
+    starters = {provider: starter(provider) for provider in classes.providers}
+    shared = collections.Counter(starters.values())
+
+    def starts(provider):
+        """How often it started. Where several inherit one start(), only one whose own methods the boot called: of one that
+        is not selected it asks the name and the module alone."""
+        count = calls[starters[provider]]["start", "()V"]
+        if shared[starters[provider]] == 1 or starters[provider] == provider:
+            return count
+        return min(count, max((calls[provider][method, descriptor]
+                               for method, descriptor, _ in classes.files[provider].methods
+                               if method not in ("name", "module")), default=0))
 
     # Runs of the code in each provider's package, without those of a provider's package inside it. The providers
     # themselves do not count: every one that is loaded runs
@@ -410,13 +433,23 @@ def main():
                 for name, file in classes.files.items() if name.startswith(package) and is_own(name) == own
                 and classes.descends(name, DAO) and not classes.descends(name, BATCH_DAO)
                 for method, descriptor, _ in file.methods])
+        if own:
+            # Of a storage whose code is in several packages; no name tells which storage it is
+            judged = tuple(code_of(provider) + "." for provider, pair in classes.providers.items()
+                           if pair.startswith("storage/"))
+            zones["own queries elsewhere"] = 1, by_name([
+                (f"{name.rpartition('.')[2]}.{method}", name, calls[name][method, descriptor])
+                for name, file in classes.files.items() if is_own(name) and not name.startswith(judged)
+                and classes.descends(name, DAO) and not classes.descends(name, BATCH_DAO)
+                for method, descriptor, _ in file.methods])
         for zone, enough, mutations in ("entry points", args.min_calls, False), ("mutations", 1, True):
             zones[prefix + zone] = enough, by_name([
                 (f"{name.rpartition('.')[2]}.{method}", name, calls[name][method, descriptor])
                 for name, method, descriptor, mutation in entry_points if mutation == mutations and is_own(name) == own])
         zones[prefix + "providers"] = args.min_runs, by_name([
             (pair, provider, packages[code_of(provider)] if starts(provider) else 0)
-            for provider, pair in classes.providers.items() if is_own(provider) == own])
+            for provider, pair in classes.providers.items() if is_own(provider) == own] + [
+            (name, name, 0) for name in classes.unknown if not own])
     zones = {zone: judged for zone, judged in zones.items() if judged[1] or not zone.startswith("own ")}
     if args.covers:
         sys.exit(covers(zones, args.covers.split()))
@@ -451,14 +484,15 @@ def other_load(calls, profile, enough, own):
     if not total:
         sys.exit(f"cannot read {profile}: it has no calls")
     # The names of the JVM's own lambda and reflection classes differ from build to build
-    unknown = {(name, method): count for name, methods in others.items() for (method, descriptor), count in methods.items()
-               if (method, descriptor) not in calls[name] and not re.search(r"\$\$Lambda|GeneratedMethodAccessor", name)}
+    unknown = {(name, method): count for name, methods in others.items() for method, count in methods.items()
+               if method not in calls[name] and not re.search(r"\$\$Lambda|GeneratedMethodAccessor", name)}
     known = 100 * (1 - sum(unknown.values()) / total)
     print(f"\nof the {total / 1e9:.1f} billion calls of {profile}, {known:.2f}% went to methods this knows; the most called "
           "of the others:")
-    for (name, method), count in sorted(unknown.items(), key=lambda one: -one[1])[:15]:
+    for (name, (method, _)), count in sorted(unknown.items(), key=lambda one: -one[1])[:15]:
         print(f"  {100 * count / total:8.4f}%  {name}.{method}")
-    hot = [f"{name}.{method}" for (name, method), count in unknown.items() if name in own and count >= total / 100_000]
+    hot = {f"{name}.{method}" for (name, (method, _)), count in unknown.items()
+           if name in own and count >= total / 100_000}
     if hot:
         print("own methods with more than one of 100,000 calls that are not known: " + ", ".join(sorted(hot)))
     return known < enough or bool(hot)

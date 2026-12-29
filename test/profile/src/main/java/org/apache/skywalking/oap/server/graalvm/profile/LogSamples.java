@@ -72,7 +72,8 @@ final class LogSamples implements Traffic {
             "oap-server/analyzer/log-analyzer/src/test/resources/scripts/lal/test-lal/oap-cases"), ".data.yaml"));
         files.addAll(Samples.files(cases.resolve("lal"), ".data.yaml"));
         for (final Path file : files) {
-            final String rulesFile = file.getFileName().toString().replace(".data.yaml", ".yaml");
+            final String name = file.getFileName().toString().replace(".data.yaml", "");
+            final String rulesFile = name + (Files.exists(rules.resolve("lal").resolve(name + ".yml")) ? ".yml" : ".yaml");
             final Map<String, String> layers = layers(rules.resolve("lal").resolve(rulesFile));
             for (final Map.Entry<String, Object> byRule : Samples.yaml(file).entrySet()) {
                 if (!layers.containsKey(byRule.getKey())) {

@@ -81,9 +81,11 @@ services:
     entrypoint: ["sh", "-ec"]
     command:
       - |
-        asz scenario build /upstream/fixture.yaml --format sd --out /asz --repeat 40
+        # One after the other they last nine minutes, and the OAP answers no conversation of a time to come
+        at=$$(date -u -d @$$(($$(date +%s) - 600)) +%Y-%m-%dT%H:%M:%SZ)
+        asz scenario build /upstream/fixture.yaml --format sd --out /asz --repeat 40 --at $$at
         for scenario in workspace-changes provider-bodies mcp-calls; do
-          asz scenario build /upstream/$$scenario.yaml --format sd --out /asz
+          asz scenario build /upstream/$$scenario.yaml --format sd --out /asz --at $$at
         done
         cat >>/asz/asz.yaml <<END
         export:

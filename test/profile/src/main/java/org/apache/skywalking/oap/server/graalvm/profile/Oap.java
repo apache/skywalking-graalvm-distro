@@ -95,11 +95,15 @@ public final class Oap {
 
     /**
      * What a body tells of an error: GraphQL and the Prometheus style APIs answer one with 200, and so do MQE and the log
-     * query, in their result.
+     * query, in their result. A stream has begun with 200 when it fails, and ends with another event than the trailer.
      *
      * @return null without an error
      */
     static String error(final String body) {
+        if (body.startsWith("{\"header\":")) {
+            final String last = body.strip().substring(body.strip().lastIndexOf('\n') + 1);
+            return object(parse(last)).has("trailer") ? null : "the stream ended with " + cut(last);
+        }
         final JsonObject answer = object(parse(body));
         final boolean failed = answer.has("errors") || "error".equals(text(answer, "status"))
             || object(answer.get("data")).entrySet().stream().map(field -> object(field.getValue()))

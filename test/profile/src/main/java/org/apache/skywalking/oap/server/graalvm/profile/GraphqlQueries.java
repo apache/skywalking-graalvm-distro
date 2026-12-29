@@ -21,6 +21,7 @@ package org.apache.skywalking.oap.server.graalvm.profile;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import java.io.IOException;
 import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -62,11 +63,12 @@ final class GraphqlQueries implements Queries {
     private final List<JsonObject> queries = new ArrayList<>();
     // Asked in every round: a storage serves only some of them, so no other one adds to their calls
     private final List<JsonObject> traceSearches = new ArrayList<>();
-    private final Answers answers = new Answers(NEVER_ANSWER);
+    private final Answers answers;
 
     GraphqlQueries(final Oap oap, final Names names) {
         this.oap = oap;
         this.names = names;
+        answers = new Answers(oap, NEVER_ANSWER);
     }
 
     @Override
@@ -146,8 +148,14 @@ final class GraphqlQueries implements Queries {
         }
         final String text = "query" + (declared.length() == 0 ? "" : "(" + declared + ")") + " {r: " + name
             + (passed.length() == 0 ? "" : "(" + passed + ")") + selection(query.getAsJsonObject("type"), DEPTH) + "}";
-        final HttpResponse<String> response = post(text, Oap.GSON.toJsonTree(variables));
-        return answers.asked(name, response.statusCode() == 200 ? Oap.error(response.body()) : "HTTP " + response.statusCode());
+        String error;
+        try {
+            final HttpResponse<String> response = post(text, Oap.GSON.toJsonTree(variables));
+            error = response.statusCode() == 200 ? Oap.error(response.body()) : "HTTP " + response.statusCode();
+        } catch (IOException e) {
+            error = e.toString();
+        }
+        return answers.asked(name, error);
     }
 
     private static JsonObject named(final JsonObject type) {

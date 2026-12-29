@@ -29,12 +29,15 @@ import java.util.TreeMap;
 final class Answers {
     private final Map<String, String> errors = new TreeMap<>();
     private final Map<String, String> unasked = new TreeMap<>();
+    private final Oap oap;
     private final Set<String> neverAnswer;
 
     /**
+     * @param oap         counts the queries, as calls
      * @param neverAnswer the queries of which that is known
      */
-    Answers(final Set<String> neverAnswer) {
+    Answers(final Oap oap, final Set<String> neverAnswer) {
+        this.oap = oap;
         this.neverAnswer = neverAnswer;
     }
 
@@ -44,10 +47,17 @@ final class Answers {
      */
     boolean asked(final String query, final String error) {
         unasked.remove(query);
+        if (error == null || !neverAnswer.contains(query)) {
+            oap.calls.increment();
+        }
         if (error == null) {
+            oap.succeeded.increment();
             errors.put(query, "");
-        } else if (!"".equals(errors.get(query))) {
-            errors.put(query, error);
+        } else {
+            oap.error = query + ": " + error;
+            if (!"".equals(errors.get(query))) {
+                errors.put(query, error);
+            }
         }
         return error == null;
     }
