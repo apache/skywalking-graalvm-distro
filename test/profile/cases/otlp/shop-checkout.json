@@ -1,0 +1,505 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "storefront"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "storefront-0"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "io.opentelemetry.example",
+      "version": "1.0.0"
+     },
+     "spans": [
+      {
+       "traceId": "5b8efff798038103d269b633813fc60c",
+       "spanId": "5d1c0f3a77024101",
+       "name": "POST /checkout",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1790586616000000000",
+       "endTimeUnixNano": "1790586616520000000",
+       "attributes": [
+        {
+         "key": "http.request.method",
+         "value": {
+          "stringValue": "POST"
+         }
+        },
+        {
+         "key": "http.route",
+         "value": {
+          "stringValue": "/checkout"
+         }
+        },
+        {
+         "key": "http.response.status_code",
+         "value": {
+          "intValue": "200"
+         }
+        },
+        {
+         "key": "url.scheme",
+         "value": {
+          "stringValue": "http"
+         }
+        },
+        {
+         "key": "server.address",
+         "value": {
+          "stringValue": "shop.example.com"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "5b8efff798038103d269b633813fc60c",
+       "spanId": "5d1c0f3a77024102",
+       "parentSpanId": "5d1c0f3a77024101",
+       "name": "SELECT shop.cart",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1790586616005000000",
+       "endTimeUnixNano": "1790586616355000000",
+       "attributes": [
+        {
+         "key": "db.system.name",
+         "value": {
+          "stringValue": "mysql"
+         }
+        },
+        {
+         "key": "db.namespace",
+         "value": {
+          "stringValue": "shop"
+         }
+        },
+        {
+         "key": "db.query.text",
+         "value": {
+          "stringValue": "SELECT * FROM cart WHERE user_id = ?"
+         }
+        },
+        {
+         "key": "server.address",
+         "value": {
+          "stringValue": "mysql"
+         }
+        },
+        {
+         "key": "server.port",
+         "value": {
+          "stringValue": "3306"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "5b8efff798038103d269b633813fc60c",
+       "spanId": "5d1c0f3a77024103",
+       "parentSpanId": "5d1c0f3a77024101",
+       "name": "SELECT shop.item",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1790586616360000000",
+       "endTimeUnixNano": "1790586616364000000",
+       "attributes": [
+        {
+         "key": "db.system.name",
+         "value": {
+          "stringValue": "postgresql"
+         }
+        },
+        {
+         "key": "db.namespace",
+         "value": {
+          "stringValue": "shop"
+         }
+        },
+        {
+         "key": "db.query.text",
+         "value": {
+          "stringValue": "SELECT * FROM item WHERE id = $1"
+         }
+        },
+        {
+         "key": "server.address",
+         "value": {
+          "stringValue": "postgres"
+         }
+        },
+        {
+         "key": "server.port",
+         "value": {
+          "stringValue": "5432"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "5b8efff798038103d269b633813fc60c",
+       "spanId": "5d1c0f3a77024104",
+       "parentSpanId": "5d1c0f3a77024101",
+       "name": "orders send",
+       "kind": "SPAN_KIND_PRODUCER",
+       "startTimeUnixNano": "1790586616370000000",
+       "endTimeUnixNano": "1790586616374000000",
+       "attributes": [
+        {
+         "key": "messaging.system.name",
+         "value": {
+          "stringValue": "kafka"
+         }
+        },
+        {
+         "key": "messaging.operation.type",
+         "value": {
+          "stringValue": "send"
+         }
+        },
+        {
+         "key": "messaging.destination.name",
+         "value": {
+          "stringValue": "orders"
+         }
+        },
+        {
+         "key": "server.address",
+         "value": {
+          "stringValue": "kafka-0"
+         }
+        },
+        {
+         "key": "server.port",
+         "value": {
+          "stringValue": "9092"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "5b8efff798038103d269b633813fc60c",
+       "spanId": "5d1c0f3a77024105",
+       "parentSpanId": "5d1c0f3a77024101",
+       "name": "orders-queue send",
+       "kind": "SPAN_KIND_PRODUCER",
+       "startTimeUnixNano": "1790586616376000000",
+       "endTimeUnixNano": "1790586616385000000",
+       "attributes": [
+        {
+         "key": "messaging.system.name",
+         "value": {
+          "stringValue": "aws_sqs"
+         }
+        },
+        {
+         "key": "messaging.operation.type",
+         "value": {
+          "stringValue": "send"
+         }
+        },
+        {
+         "key": "messaging.destination.name",
+         "value": {
+          "stringValue": "orders-queue"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "5b8efff798038103d269b633813fc60c",
+       "spanId": "5d1c0f3a77024106",
+       "parentSpanId": "5d1c0f3a77024101",
+       "name": "POST",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1790586616390000000",
+       "endTimeUnixNano": "1790586616450000000",
+       "attributes": [
+        {
+         "key": "http.request.method",
+         "value": {
+          "stringValue": "POST"
+         }
+        },
+        {
+         "key": "http.response.status_code",
+         "value": {
+          "intValue": "503"
+         }
+        },
+        {
+         "key": "server.address",
+         "value": {
+          "stringValue": "payments.example.com"
+         }
+        },
+        {
+         "key": "server.port",
+         "value": {
+          "stringValue": "443"
+         }
+        },
+        {
+         "key": "url.full",
+         "value": {
+          "stringValue": "https://payments.example.com/v1/charge"
+         }
+        }
+       ],
+       "status": {
+        "code": "STATUS_CODE_ERROR"
+       }
+      },
+      {
+       "traceId": "5b8efff798038103d269b633813fc60c",
+       "spanId": "5d1c0f3a77024107",
+       "parentSpanId": "5d1c0f3a77024101",
+       "name": "shop.Stock/Reserve",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1790586616455000000",
+       "endTimeUnixNano": "1790586616495000000",
+       "attributes": [
+        {
+         "key": "rpc.system",
+         "value": {
+          "stringValue": "grpc"
+         }
+        },
+        {
+         "key": "rpc.service",
+         "value": {
+          "stringValue": "shop.Stock"
+         }
+        },
+        {
+         "key": "rpc.method",
+         "value": {
+          "stringValue": "Reserve"
+         }
+        },
+        {
+         "key": "server.address",
+         "value": {
+          "stringValue": "stock"
+         }
+        },
+        {
+         "key": "server.port",
+         "value": {
+          "stringValue": "9000"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "stock"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "stock-0"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "io.opentelemetry.example",
+      "version": "1.0.0"
+     },
+     "spans": [
+      {
+       "traceId": "5b8efff798038103d269b633813fc60c",
+       "spanId": "5d1c0f3a77024108",
+       "parentSpanId": "5d1c0f3a77024107",
+       "name": "shop.Stock/Reserve",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1790586616458000000",
+       "endTimeUnixNano": "1790586616492000000",
+       "attributes": [
+        {
+         "key": "rpc.system",
+         "value": {
+          "stringValue": "grpc"
+         }
+        },
+        {
+         "key": "rpc.service",
+         "value": {
+          "stringValue": "shop.Stock"
+         }
+        },
+        {
+         "key": "rpc.method",
+         "value": {
+          "stringValue": "Reserve"
+         }
+        },
+        {
+         "key": "rpc.grpc.status_code",
+         "value": {
+          "intValue": "0"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "5b8efff798038103d269b633813fc60c",
+       "spanId": "5d1c0f3a77024109",
+       "parentSpanId": "5d1c0f3a77024108",
+       "name": "HGET",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1790586616460000000",
+       "endTimeUnixNano": "1790586616462000000",
+       "attributes": [
+        {
+         "key": "db.system.name",
+         "value": {
+          "stringValue": "redis"
+         }
+        },
+        {
+         "key": "db.operation.name",
+         "value": {
+          "stringValue": "HGET"
+         }
+        },
+        {
+         "key": "server.address",
+         "value": {
+          "stringValue": "redis-1:6379,redis-0:6379"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "orders"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "orders-0"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "io.opentelemetry.example",
+      "version": "1.0.0"
+     },
+     "spans": [
+      {
+       "traceId": "5b8efff798038103d269b633813fc60c",
+       "spanId": "5d1c0f3a7702410a",
+       "parentSpanId": "5d1c0f3a77024104",
+       "name": "orders process",
+       "kind": "SPAN_KIND_CONSUMER",
+       "startTimeUnixNano": "1790586616380000000",
+       "endTimeUnixNano": "1790586616386000000",
+       "attributes": [
+        {
+         "key": "messaging.system",
+         "value": {
+          "stringValue": "kafka"
+         }
+        },
+        {
+         "key": "messaging.operation.type",
+         "value": {
+          "stringValue": "process"
+         }
+        },
+        {
+         "key": "messaging.destination.name",
+         "value": {
+          "stringValue": "orders"
+         }
+        },
+        {
+         "key": "server.address",
+         "value": {
+          "stringValue": "kafka-1"
+         }
+        },
+        {
+         "key": "server.port",
+         "value": {
+          "stringValue": "9092"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "5b8efff798038103d269b633813fc60c",
+       "spanId": "5d1c0f3a7702410b",
+       "parentSpanId": "5d1c0f3a7702410a",
+       "name": "orders ack",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1790586616387000000",
+       "endTimeUnixNano": "1790586616388000000",
+       "attributes": [
+        {
+         "key": "messaging.system.name",
+         "value": {
+          "stringValue": "rabbitmq"
+         }
+        },
+        {
+         "key": "messaging.operation.type",
+         "value": {
+          "stringValue": "settle"
+         }
+        },
+        {
+         "key": "server.address",
+         "value": {
+          "stringValue": "rabbitmq"
+         }
+        },
+        {
+         "key": "server.port",
+         "value": {
+          "stringValue": "5672"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

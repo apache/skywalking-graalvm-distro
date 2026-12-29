@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# The recorded native profile as an OCI artifact: one zstd layer, tagged with the UTC time of its recording and with
+# `latest`, which builds take. The manifest says what was recorded, so both tags are one digest and `latest` names its
+# timestamp. docs/native-profile.md has the whole procedure.
+#
+#   registry.sh pull <dir> [tag]     fetch and unpack a profile (default: latest), print and record what it resolved
+#   registry.sh push <dir>           push <dir>/oap.iprof.zst straight to the registry (needs write access to it)
+#   registry.sh publish <dir>        hand the profile to the publish-native-profile workflow through a draft release
+#
+# NATIVE_PROFILE_REPOSITORY names another registry and repository; localhost is spoken to over plain HTTP.
+# REGISTRY_USER and REGISTRY_TOKEN log in, for a push or a private package; a public one is pulled without.
+set -euo pipefail
+
+REPOSITORY=${NATIVE_PROFILE_REPOSITORY:-ghcr.io/apache/skywalking-graalvm-distro/native-profile}
+GITHUB_REPO=${NATIVE_PROFILE_GITHUB_REPO:-apache/skywalking-graalvm-distro}
+REGISTRY=${REPOSITORY%%/*}
+NAME=${REPOSITORY#*/}
+case $REGISTRY in
+    localhost | localhost:* | 127.0.0.1:*) API=http://$REGISTRY/v2/$NAME ;;
+    *) API=https://$REGISTRY/v2/$NAME ;;
+esac
+LAYER_TYPE=application/vnd.apache.skywalking.native-profile.v1+zstd
+MANIFEST_TYPE=application/vnd.oci.image.manifest.v1+json
+ANNOTATIONS=org.apache.skywalking.native-profile
+TIMESTAMP='^[0-9]{8}T[0-9]{6}Z$'
+
+fail() {
+    echo "registry.sh: $*" >&2
+    exit 1
+}
+
+digest() { sha256sum "$1" | cut -d' ' -f1; }
+
+property() { sed -n "s/^$2=//p" "$1" | head -1; }
+
+# The authorization header of a registry that asks for one, by the token endpoint its 401 names
+AUTH=()
+login() {
+    local challenge realm service token credentials=()
+    challenge=$(curl -sS -o /dev/null -D - "${API%"/$NAME"}/" | tr -d '\r' | grep -i '^www-authenticate:' || true)
+    [ -n "$challenge" ] || return 0
+    realm=$(sed -n 's/.*realm="\([^"]*\)".*/\1/p' <<<"$challenge")
+    service=$(sed -n 's/.*service="\([^"]*\)".*/\1/p' <<<"$challenge")
+    [ -z "${REGISTRY_TOKEN:-}" ] || credentials=(-u "${REGISTRY_USER:-token}:$REGISTRY_TOKEN")
+    token=$(curl -fsS "${credentials[@]}" -G "$realm" --data-urlencode "service=$service" \
+        --data-urlencode "scope=repository:$NAME:$1" |
+        python3 -c 'import json, sys; t = json.load(sys.stdin); print(t.get("token") or t["access_token"])') ||
+        fail "no token for $1 on $REPOSITORY"
+    AUTH=(-H "Authorization: Bearer $token")
+}
+
+pull() {
+    local dir=$1 tag=${2:-latest} work manifest blob timestamp
+    mkdir -p "$dir"
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' RETURN
+    login pull
+    manifest=$work/manifest.json
+    curl -fsSL "${AUTH[@]}" -H "Accept: $MANIFEST_TYPE" -o "$manifest" "$API/manifests/$tag" ||
+        fail "no profile $REPOSITORY:$tag"
+    # What the tag stands for right now; a build that names this timestamp gets the same profile again
+    read -r timestamp blob < <(python3 - "$manifest" "$ANNOTATIONS" "$LAYER_TYPE" <<'PY'
+import json, sys
+manifest = json.load(open(sys.argv[1]))
+layers = [l for l in manifest["layers"] if l["mediaType"] == sys.argv[3]]
+print(manifest["annotations"][sys.argv[2] + ".timestamp"], layers[0]["digest"])
+PY
+    )
+    [[ $timestamp =~ $TIMESTAMP && $blob =~ ^sha256:[0-9a-f]{64}$ ]] || fail "$REPOSITORY:$tag is not a native profile"
+    curl -fsSL "${AUTH[@]}" -o "$work/oap.iprof.zst" "$API/blobs/$blob"
+    [ "sha256:$(digest "$work/oap.iprof.zst")" = "$blob" ] || fail "the profile does not match $blob"
+    zstd -q -d -f "$work/oap.iprof.zst" -o "$dir/oap.iprof"
+    # Kept, so that a profile can be published again
+    mv "$work/oap.iprof.zst" "$dir/"
+    {
+        echo "reference=$REPOSITORY:$timestamp@sha256:$(digest "$manifest")"
+        python3 - "$manifest" "$ANNOTATIONS." <<'PY'
+import json, sys
+for key, value in sorted(json.load(open(sys.argv[1]))["annotations"].items()):
+    if key.startswith(sys.argv[2]):
+        print(key[len(sys.argv[2]):] + "=" + value)
+PY
+    } >"$dir/oap.iprof.properties"
+    echo "native profile $REPOSITORY:$tag resolved to:"
+    sed 's/^/  /' "$dir/oap.iprof.properties"
+}
+
+upload() {
+    local file=$1 sha location
+    sha=sha256:$(digest "$file")
+    if curl -fsSI "${AUTH[@]}" -o /dev/null "$API/blobs/$sha" 2>/dev/null; then
+        return 0
+    fi
+    location=$(curl -fsS "${AUTH[@]}" -X POST -H 'Content-Length: 0' -D - -o /dev/null "$API/blobs/uploads/" |
+        tr -d '\r' | sed -n 's/^[Ll]ocation: //p')
+    [ -n "$location" ] || fail "the registry gave no upload location"
+    case $location in
+        /*) location=${API%%/v2/*}$location ;;
+    esac
+    case $location in
+        *\?*) location="$location&digest=$sha" ;;
+        *) location="$location?digest=$sha" ;;
+    esac
+    curl -fsS "${AUTH[@]}" -X PUT -H 'Content-Type: application/octet-stream' --data-binary @"$file" -o /dev/null \
+        "$location"
+}
+
+check() {
+    local dir=$1
+    [ -f "$dir/oap.iprof.zst" ] && [ -f "$dir/oap.iprof.properties" ] ||
+        fail "$dir has no oap.iprof.zst and oap.iprof.properties: record a profile first (make record-profile)"
+    [[ $(property "$dir/oap.iprof.properties" timestamp) =~ $TIMESTAMP ]] || fail "the profile has no timestamp"
+    # No pipe into head or grep -q: under pipefail, zstd stopped early would look like a broken file
+    [ "$(zstd -q -d -c "$dir/oap.iprof.zst" | python3 -c '
+import json, sys
+print("callCountProfiles" in json.load(sys.stdin))')" = True ] || fail "$dir/oap.iprof.zst is not a profile"
+}
+
+push() {
+    local dir=$1 work timestamp tag sha
+    check "$dir"
+    timestamp=$(property "$dir/oap.iprof.properties" timestamp)
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' RETURN
+    login pull,push
+    printf '{}' >"$work/config.json"
+    upload "$work/config.json"
+    upload "$dir/oap.iprof.zst"
+    python3 - "$dir" "$ANNOTATIONS" "$LAYER_TYPE" "$MANIFEST_TYPE" "$GITHUB_REPO" >"$work/manifest.json" <<'PY'
+import datetime, hashlib, json, os, sys
+directory, prefix, layer_type, manifest_type, github = sys.argv[1:]
+layer = os.path.join(directory, "oap.iprof.zst")
+recorded = dict(line.rstrip("\n").split("=", 1) for line in open(os.path.join(directory, "oap.iprof.properties"))
+                if "=" in line and not line.startswith("reference="))
+created = datetime.datetime.strptime(recorded["timestamp"], "%Y%m%dT%H%M%SZ").strftime("%Y-%m-%dT%H:%M:%SZ")
+annotations = {prefix + "." + key: value for key, value in recorded.items()}
+annotations.update({"org.opencontainers.image.created": created,
+                    "org.opencontainers.image.revision": recorded["commit"],
+                    "org.opencontainers.image.source": "https://github.com/" + github,
+                    "org.opencontainers.image.licenses": "Apache-2.0"})
+print(json.dumps({
+    "schemaVersion": 2, "mediaType": manifest_type,
+    "artifactType": "application/vnd.apache.skywalking.native-profile.v1",
+    "config": {"mediaType": "application/vnd.oci.empty.v1+json", "size": 2,
+               "digest": "sha256:" + hashlib.sha256(b"{}").hexdigest()},
+    "layers": [{"mediaType": layer_type, "size": os.path.getsize(layer),
+                "digest": "sha256:" + hashlib.sha256(open(layer, "rb").read()).hexdigest(),
+                "annotations": {"org.opencontainers.image.title": "oap.iprof.zst"}}],
+    "annotations": annotations}, indent=2, sort_keys=True))
+PY
+    sha=$(digest "$work/manifest.json")
+    # `latest` last: it never names a profile whose own tag is missing
+    for tag in "$timestamp" latest; do
+        curl -fsS "${AUTH[@]}" -X PUT -H "Content-Type: $MANIFEST_TYPE" --data-binary @"$work/manifest.json" \
+            -o /dev/null "$API/manifests/$tag"
+        echo "pushed $REPOSITORY:$tag@sha256:$sha"
+    done
+}
+
+publish() {
+    local dir=$1 release
+    check "$dir"
+    [[ $(property "$dir/oap.iprof.properties" commit) != *-dirty ]] ||
+        fail "the profile was recorded from uncommitted changes, so its commit does not tell what it is of"
+    release=native-profile-$(property "$dir/oap.iprof.properties" timestamp)
+    # A draft is seen only by those who can write to the repository, and makes no git tag
+    gh release create "$release" --repo "$GITHUB_REPO" --draft --title "$release" \
+        --notes "Handed to the publish-native-profile workflow, which deletes this draft." \
+        "$dir/oap.iprof.zst" "$dir/oap.iprof.properties"
+    gh workflow run publish-native-profile.yml --repo "$GITHUB_REPO" \
+        -f release="$release" -f sha256="$(digest "$dir/oap.iprof.zst")"
+    echo "the workflow pushes it: gh run list --repo $GITHUB_REPO --workflow publish-native-profile.yml"
+}
+
+[ $# -ge 2 ] || fail "usage: registry.sh pull <dir> [tag] | push <dir> | publish <dir>"
+command=$1
+shift
+case $command in
+    pull | push | publish) "$command" "$@" ;;
+    *) fail "unknown command $command" ;;
+esac

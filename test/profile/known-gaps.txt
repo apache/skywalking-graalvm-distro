@@ -1,0 +1,4 @@
+# What the traffic cannot reach: a regular expression on the class name coverage.py prints, and the reason
+(native|otlp)_ai_evaluation_L\d+_.* the ai-evaluation module is off by default and needs a model to judge the answers
+(meter_analyzer_config_gen_ai_model_L\d+_)?gen_ai_model_evaluation_score_ppm the ai-evaluation module is off by default and needs a model to judge the answers
+Cilium\w+Dispatcher the cilium-fetcher module is off by default and reads from a Cilium cluster's Hubble

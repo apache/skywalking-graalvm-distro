@@ -90,6 +90,7 @@
 - The `*-for-graalvm` libs compile against the precompiler's generated jar (the rule registry), so `make build-distro` installs the precompiler before them.
 - Split the precompiler into one class per pass (`OalPass`, `MalPass`, `LalPass`, `TalPass`, `HierarchyPass`, plus `ClasspathScans`, `RuleSourceExport` and `NativeImageMetadata`); `Precompiler` only orders them. The generated jar is unchanged.
 - CI caches the Go modules of the e2e tools (the infra-e2e binary, `swctl` and `yq`, built from source in every e2e job), keyed on their pins, instead of downloading them from `proxy.golang.org` in each job, where a download error had failed a job.
+- The native image can be optimized with a recorded profile (PGO, Oracle GraalVM only): `make native-image PGO_PROFILE=<file>`, with `make fetch-profile` for the published one. `make record-profile` records it: `test/profile/` runs an instrumented image under a medium load on BanyanDB and Elasticsearch, replaying upstream's rule test samples over every receiver and querying every API, and `coverage.py` names each compiled rule the load did not reach. A build without a profile is unchanged, and the docker image's label `org.apache.skywalking.native-profile` tells which profile it was built with. `registry.sh` and the `Publish Native Profile` workflow publish a profile to GHCR under its timestamp and `latest`. See [Building with a Recorded Profile](../docs/native-profile.md); the `record-native-profile` skill is the procedure.
 
 ### Documentation
 

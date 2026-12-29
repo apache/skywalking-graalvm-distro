@@ -1,0 +1,291 @@
+{
+ "resourceSpans": [
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "support-bot"
+      }
+     },
+     {
+      "key": "service.instance.id",
+      "value": {
+       "stringValue": "support-bot-0"
+      }
+     }
+    ]
+   },
+   "scopeSpans": [
+    {
+     "scope": {
+      "name": "opentelemetry.instrumentation.genai",
+      "version": "1.0.0"
+     },
+     "spans": [
+      {
+       "traceId": "7a085853722dc6d2ea08c0b1d3a8f2c4",
+       "spanId": "6e2d1f4b88035201",
+       "name": "POST /ask",
+       "kind": "SPAN_KIND_SERVER",
+       "startTimeUnixNano": "1790586616000000000",
+       "endTimeUnixNano": "1790586618600000000",
+       "attributes": [
+        {
+         "key": "http.request.method",
+         "value": {
+          "stringValue": "POST"
+         }
+        },
+        {
+         "key": "http.route",
+         "value": {
+          "stringValue": "/ask"
+         }
+        },
+        {
+         "key": "http.response.status_code",
+         "value": {
+          "intValue": "200"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "7a085853722dc6d2ea08c0b1d3a8f2c4",
+       "spanId": "6e2d1f4b88035202",
+       "parentSpanId": "6e2d1f4b88035201",
+       "name": "chat gpt-4o",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1790586616010000000",
+       "endTimeUnixNano": "1790586616910000000",
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "gen_ai.provider.name",
+         "value": {
+          "stringValue": "openai"
+         }
+        },
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gpt-4o"
+         }
+        },
+        {
+         "key": "gen_ai.response.model",
+         "value": {
+          "stringValue": "gpt-4o-2024-08-06"
+         }
+        },
+        {
+         "key": "gen_ai.usage.input_tokens",
+         "value": {
+          "intValue": "1200"
+         }
+        },
+        {
+         "key": "gen_ai.usage.output_tokens",
+         "value": {
+          "intValue": "340"
+         }
+        },
+        {
+         "key": "gen_ai.server.time_to_first_token",
+         "value": {
+          "intValue": "180"
+         }
+        },
+        {
+         "key": "gen_ai.input.messages",
+         "value": {
+          "stringValue": "[{\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"Where is my order?\"}]}]"
+         }
+        },
+        {
+         "key": "gen_ai.output.messages",
+         "value": {
+          "stringValue": "[{\"role\": \"assistant\", \"parts\": [{\"type\": \"text\", \"content\": \"It ships tomorrow.\"}]}]"
+         }
+        },
+        {
+         "key": "server.address",
+         "value": {
+          "stringValue": "api.example.com"
+         }
+        },
+        {
+         "key": "server.port",
+         "value": {
+          "stringValue": "443"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "7a085853722dc6d2ea08c0b1d3a8f2c4",
+       "spanId": "6e2d1f4b88035203",
+       "parentSpanId": "6e2d1f4b88035201",
+       "name": "chat claude-sonnet-4",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1790586616920000000",
+       "endTimeUnixNano": "1790586618020000000",
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "gen_ai.provider.name",
+         "value": {
+          "stringValue": "anthropic"
+         }
+        },
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "claude-sonnet-4"
+         }
+        },
+        {
+         "key": "gen_ai.response.model",
+         "value": {
+          "stringValue": "claude-sonnet-4-20250514"
+         }
+        },
+        {
+         "key": "gen_ai.usage.input_tokens",
+         "value": {
+          "intValue": "2400"
+         }
+        },
+        {
+         "key": "gen_ai.usage.output_tokens",
+         "value": {
+          "intValue": "610"
+         }
+        },
+        {
+         "key": "gen_ai.server.time_to_first_token",
+         "value": {
+          "intValue": "260"
+         }
+        },
+        {
+         "key": "gen_ai.input.messages",
+         "value": {
+          "stringValue": "[{\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"Where is my order?\"}]}]"
+         }
+        },
+        {
+         "key": "gen_ai.output.messages",
+         "value": {
+          "stringValue": "[{\"role\": \"assistant\", \"parts\": [{\"type\": \"text\", \"content\": \"It ships tomorrow.\"}]}]"
+         }
+        },
+        {
+         "key": "server.address",
+         "value": {
+          "stringValue": "api.example.com"
+         }
+        },
+        {
+         "key": "server.port",
+         "value": {
+          "stringValue": "443"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "7a085853722dc6d2ea08c0b1d3a8f2c4",
+       "spanId": "6e2d1f4b88035204",
+       "parentSpanId": "6e2d1f4b88035201",
+       "name": "chat gemini-2.5-pro",
+       "kind": "SPAN_KIND_CLIENT",
+       "startTimeUnixNano": "1790586618030000000",
+       "endTimeUnixNano": "1790586618530000000",
+       "attributes": [
+        {
+         "key": "gen_ai.operation.name",
+         "value": {
+          "stringValue": "chat"
+         }
+        },
+        {
+         "key": "gen_ai.provider.name",
+         "value": {
+          "stringValue": "gcp.gemini"
+         }
+        },
+        {
+         "key": "gen_ai.request.model",
+         "value": {
+          "stringValue": "gemini-2.5-pro"
+         }
+        },
+        {
+         "key": "gen_ai.response.model",
+         "value": {
+          "stringValue": "gemini-2.5-pro"
+         }
+        },
+        {
+         "key": "gen_ai.usage.input_tokens",
+         "value": {
+          "intValue": "800"
+         }
+        },
+        {
+         "key": "gen_ai.usage.output_tokens",
+         "value": {
+          "intValue": "120"
+         }
+        },
+        {
+         "key": "gen_ai.server.time_to_first_token",
+         "value": {
+          "intValue": "140"
+         }
+        },
+        {
+         "key": "gen_ai.input.messages",
+         "value": {
+          "stringValue": "[{\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"content\": \"Where is my order?\"}]}]"
+         }
+        },
+        {
+         "key": "gen_ai.output.messages",
+         "value": {
+          "stringValue": "[{\"role\": \"assistant\", \"parts\": [{\"type\": \"text\", \"content\": \"It ships tomorrow.\"}]}]"
+         }
+        },
+        {
+         "key": "server.address",
+         "value": {
+          "stringValue": "api.example.com"
+         }
+        },
+        {
+         "key": "server.port",
+         "value": {
+          "stringValue": "443"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,115 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ */
+
+package org.apache.skywalking.oap.server.graalvm.profile;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParser;
+import io.grpc.ManagedChannel;
+import io.grpc.ManagedChannelBuilder;
+import io.grpc.stub.StreamObserver;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Map;
+import java.util.concurrent.atomic.LongAdder;
+
+/**
+ * The OAP under recording: its gRPC channel and its HTTP ports.
+ */
+final class Oap {
+    static final Gson GSON = new Gson();
+
+    final String host;
+    final ManagedChannel channel;
+    final LongAdder grpcErrors = new LongAdder();
+    private final HttpClient http =
+        HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(5)).build();
+
+    Oap(final String host) {
+        this.host = host;
+        // A stream that is never answered would keep every message in the retry buffer
+        channel = ManagedChannelBuilder.forAddress(host, 11800).usePlaintext().disableRetry()
+                                       .maxInboundMessageSize(1 << 26).build();
+    }
+
+    /**
+     * An observer that only counts failures.
+     */
+    <T> StreamObserver<T> ignore() {
+        return new StreamObserver<>() {
+            @Override
+            public void onNext(final T value) {
+            }
+
+            @Override
+            public void onError(final Throwable t) {
+                grpcErrors.increment();
+            }
+
+            @Override
+            public void onCompleted() {
+            }
+        };
+    }
+
+    HttpResponse<String> post(final int port, final String path, final String contentType, final String body)
+        throws Exception {
+        return send(HttpRequest.newBuilder(uri(port, path)).header("Content-Type", contentType)
+                               .POST(HttpRequest.BodyPublishers.ofString(body)));
+    }
+
+    HttpResponse<String> get(final int port, final String path, final Map<String, String> params) throws Exception {
+        final StringBuilder query = new StringBuilder();
+        params.forEach((k, v) -> query.append(query.length() == 0 ? '?' : '&').append(encode(k)).append('=').append(encode(v)));
+        return send(HttpRequest.newBuilder(uri(port, path + query)).header("Accept", "application/json").GET());
+    }
+
+    /**
+     * @return the parsed answer, or null when it is not JSON or not a success
+     */
+    JsonElement getJson(final int port, final String path, final Map<String, String> params) throws Exception {
+        final HttpResponse<String> response = get(port, path, params);
+        return response.statusCode() == 200 ? parse(response.body()) : null;
+    }
+
+    static JsonElement parse(final String body) {
+        try {
+            return JsonParser.parseString(body);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    static String encode(final String text) {
+        return URLEncoder.encode(text, StandardCharsets.UTF_8).replace("+", "%20");
+    }
+
+    private HttpResponse<String> send(final HttpRequest.Builder request) throws Exception {
+        return http.send(request.timeout(Duration.ofSeconds(60)).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private URI uri(final int port, final String path) {
+        return URI.create("http://" + host + ":" + port + path);
+    }
+}

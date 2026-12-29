@@ -15,6 +15,7 @@ Antigravity) read skills from, so a new skill needs no link of its own. Edit ski
 - `oap-graalvm-server/` — GraalVM-ready OAP server module (JVM distro) with same-FQCN replacement classes and comprehensive test suites.
 - `oap-graalvm-native/` — Native image module: `native-maven-plugin` configuration, native-specific `log4j2.xml`, `log4j2-reflect-config.json`, and native distribution assembly.
 - `docker/` — `Dockerfile.native` (runtime image) and `docker-compose.yml` (BanyanDB + OAP native).
+- `test/profile/` — Records the profile (`.iprof`) a native image is optimized with: the traffic generator (a Maven module of its own, not in the build), `record.sh`, `coverage.py`, `registry.sh`. See docs/native-profile.md and the `record-native-profile` skill.
 - `docs/` — User-facing docs (quick-start, features, FAQ, configuration) and `docs/internals/` for build-time immigration details.
 - Root-level Maven + Makefile — Orchestrates building on top of the submodule.
 
@@ -72,6 +73,10 @@ make native-image-macos
 
 # Package native binary into Docker image
 make docker-native
+
+# Optimize the native image with a recorded profile (Oracle GraalVM; optional), or record one
+make fetch-profile && make native-image PGO_PROFILE=test/profile/target/fetched/oap.iprof
+make native-image-instrumented docker-native-instrumented && make record-profile
 
 # Run with docker-compose (BanyanDB + OAP native)
 docker compose -f docker/docker-compose.yml up

@@ -1,0 +1,225 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ */
+
+package org.apache.skywalking.oap.server.graalvm.profile;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.protobuf.ByteString;
+import com.google.protobuf.util.JsonFormat;
+import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
+import io.opentelemetry.proto.collector.trace.v1.TraceServiceGrpc;
+import io.opentelemetry.proto.common.v1.KeyValue;
+import io.opentelemetry.proto.trace.v1.ResourceSpans;
+import io.opentelemetry.proto.trace.v1.ScopeSpans;
+import io.opentelemetry.proto.trace.v1.Span;
+import io.opentelemetry.proto.trace.v1.TracesData;
+import java.io.IOException;
+import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ThreadLocalRandom;
+
+/**
+ * The traces under {@code cases/otlp} and the one upstream recorded from the OpenTelemetry Demo, over OTLP and as Zipkin
+ * spans, each round with new ids and times. Most copies carry {@code service.layer=OTLP_GENERAL}, which the OTLP trace
+ * rules analyze; the rest are only stored, as the traces of a service that does not set it.
+ *
+ * <p>A case is OTLP JSON like the recording, with times counted from any start.
+ */
+final class OtlpTraces implements Traffic {
+    private static final int COPIES = 5;
+
+    private final Oap oap;
+    private final List<TracesData> traces = new ArrayList<>();
+
+    OtlpTraces(final Oap oap, final Path skywalking, final Path cases) throws IOException {
+        this.oap = oap;
+        final List<Path> files = new ArrayList<>(Samples.files(skywalking.resolve(
+            "oap-server/server-receiver-plugin/otel-receiver-plugin/src/test/resources/tal"), ".json"));
+        files.addAll(Samples.files(cases.resolve("otlp"), ".json"));
+        for (final Path file : files) {
+            final JsonElement json = JsonParser.parseString(Files.readString(file));
+            hexIdsToBase64(json);
+            final TracesData.Builder trace = TracesData.newBuilder();
+            JsonFormat.parser().ignoringUnknownFields().merge(json.toString(), trace);
+            traces.add(trace.build());
+        }
+    }
+
+    /**
+     * OTLP writes ids in hex, where protobuf's JSON form reads bytes as base64.
+     */
+    private static void hexIdsToBase64(final JsonElement json) {
+        if (json instanceof JsonArray) {
+            json.getAsJsonArray().forEach(OtlpTraces::hexIdsToBase64);
+        } else if (json instanceof JsonObject) {
+            final JsonObject object = json.getAsJsonObject();
+            for (final String key : List.copyOf(object.keySet())) {
+                if (List.of("traceId", "spanId", "parentSpanId").contains(key)) {
+                    object.addProperty(key, Base64.getEncoder().encodeToString(
+                        HexFormat.of().parseHex(object.get(key).getAsString())));
+                } else {
+                    hexIdsToBase64(object.get(key));
+                }
+            }
+        }
+    }
+
+    @Override
+    public String name() {
+        return "otlp and zipkin traces";
+    }
+
+    @Override
+    public long periodMillis() {
+        return 200;
+    }
+
+    @Override
+    public int send(final int round) throws Exception {
+        final TraceServiceGrpc.TraceServiceBlockingStub stub =
+            TraceServiceGrpc.newBlockingStub(oap.channel).withDeadlineAfter(60, TimeUnit.SECONDS);
+        int sent = 0;
+        for (final TracesData trace : traces) {
+            for (int copy = 0; copy < COPIES; copy++) {
+                final List<ResourceSpans> spans = renew(trace, copy == 0 ? null : "OTLP_GENERAL");
+                stub.export(ExportTraceServiceRequest.newBuilder().addAllResourceSpans(spans).build());
+                sent++;
+                if (copy == 0) {
+                    final HttpResponse<String> zipkin =
+                        oap.post(9411, "/api/v2/spans", "application/json", zipkin(spans).toString());
+                    if (zipkin.statusCode() / 100 != 2) {
+                        throw new IOException("zipkin " + zipkin.statusCode() + " " + zipkin.body());
+                    }
+                    sent++;
+                }
+            }
+        }
+        return sent;
+    }
+
+    private static List<ResourceSpans> renew(final TracesData trace, final String layer) {
+        long first = Long.MAX_VALUE;
+        for (final ResourceSpans resource : trace.getResourceSpansList()) {
+            for (final ScopeSpans scope : resource.getScopeSpansList()) {
+                for (final Span span : scope.getSpansList()) {
+                    first = Math.min(first, span.getStartTimeUnixNano());
+                }
+            }
+        }
+        final long shift = (System.currentTimeMillis() - 1000) * 1_000_000 - first;
+        final long mask = ThreadLocalRandom.current().nextLong();
+        final List<ResourceSpans> renewed = new ArrayList<>();
+        for (final ResourceSpans original : trace.getResourceSpansList()) {
+            final ResourceSpans.Builder resource = original.toBuilder();
+            if (layer != null) {
+                resource.getResourceBuilder().addAttributes(MetricSamples.attribute("service.layer", layer));
+            }
+            for (final ScopeSpans.Builder scope : resource.getScopeSpansBuilderList()) {
+                for (final Span.Builder span : scope.getSpansBuilderList()) {
+                    span.setTraceId(mix(span.getTraceId(), mask)).setSpanId(mix(span.getSpanId(), mask))
+                        .setParentSpanId(mix(span.getParentSpanId(), mask))
+                        .setStartTimeUnixNano(span.getStartTimeUnixNano() + shift)
+                        .setEndTimeUnixNano(span.getEndTimeUnixNano() + shift);
+                    span.getEventsBuilderList().forEach(event -> event.setTimeUnixNano(event.getTimeUnixNano() + shift));
+                }
+            }
+            renewed.add(resource.build());
+        }
+        return renewed;
+    }
+
+    private static ByteString mix(final ByteString id, final long mask) {
+        if (id.size() < Long.BYTES) {
+            return id;
+        }
+        final ByteBuffer bytes = ByteBuffer.wrap(id.toByteArray());
+        bytes.putLong(0, bytes.getLong(0) ^ mask);
+        return ByteString.copyFrom(bytes.array());
+    }
+
+    private static JsonArray zipkin(final List<ResourceSpans> trace) {
+        final JsonArray spans = new JsonArray();
+        for (final ResourceSpans resource : trace) {
+            final JsonObject endpoint = new JsonObject();
+            for (final KeyValue attribute : resource.getResource().getAttributesList()) {
+                if ("service.name".equals(attribute.getKey())) {
+                    endpoint.addProperty("serviceName", attribute.getValue().getStringValue());
+                }
+            }
+            for (final ScopeSpans scope : resource.getScopeSpansList()) {
+                for (final Span span : scope.getSpansList()) {
+                    spans.add(zipkin(span, endpoint));
+                }
+            }
+        }
+        return spans;
+    }
+
+    private static JsonObject zipkin(final Span span, final JsonObject endpoint) {
+        final JsonObject zipkin = new JsonObject();
+        zipkin.addProperty("traceId", hex(span.getTraceId()));
+        zipkin.addProperty("id", hex(span.getSpanId()));
+        if (!span.getParentSpanId().isEmpty()) {
+            zipkin.addProperty("parentId", hex(span.getParentSpanId()));
+        }
+        zipkin.addProperty("name", span.getName());
+        zipkin.addProperty("timestamp", span.getStartTimeUnixNano() / 1000);
+        zipkin.addProperty("duration", Math.max(1, (span.getEndTimeUnixNano() - span.getStartTimeUnixNano()) / 1000));
+        final String kind = span.getKind().name().replace("SPAN_KIND_", "");
+        if (List.of("CLIENT", "SERVER", "PRODUCER", "CONSUMER").contains(kind)) {
+            zipkin.addProperty("kind", kind);
+        }
+        zipkin.add("localEndpoint", endpoint);
+        final JsonObject tags = new JsonObject();
+        for (final KeyValue attribute : span.getAttributesList()) {
+            tags.addProperty(attribute.getKey(), text(attribute));
+        }
+        zipkin.add("tags", tags);
+        return zipkin;
+    }
+
+    private static String text(final KeyValue attribute) {
+        switch (attribute.getValue().getValueCase()) {
+            case STRING_VALUE:
+                return attribute.getValue().getStringValue();
+            case INT_VALUE:
+                return String.valueOf(attribute.getValue().getIntValue());
+            case BOOL_VALUE:
+                return String.valueOf(attribute.getValue().getBoolValue());
+            case DOUBLE_VALUE:
+                return String.valueOf(attribute.getValue().getDoubleValue());
+            default:
+                return attribute.getValue().toString().replaceAll("\\s+", " ");
+        }
+    }
+
+    private static String hex(final ByteString id) {
+        return HexFormat.of().formatHex(id.toByteArray());
+    }
+
+}

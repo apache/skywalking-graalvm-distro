@@ -1,0 +1,261 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ */
+
+package org.apache.skywalking.oap.server.graalvm.profile;
+
+import io.grpc.stub.StreamObserver;
+import java.util.List;
+import java.util.SplittableRandom;
+import org.apache.skywalking.apm.network.common.v3.CPU;
+import org.apache.skywalking.apm.network.common.v3.KeyStringValuePair;
+import org.apache.skywalking.apm.network.language.agent.v3.CLRMetric;
+import org.apache.skywalking.apm.network.language.agent.v3.CLRMetricCollection;
+import org.apache.skywalking.apm.network.language.agent.v3.CLRMetricReportServiceGrpc;
+import org.apache.skywalking.apm.network.language.agent.v3.Class;
+import org.apache.skywalking.apm.network.language.agent.v3.ClrGC;
+import org.apache.skywalking.apm.network.language.agent.v3.ClrThread;
+import org.apache.skywalking.apm.network.language.agent.v3.GC;
+import org.apache.skywalking.apm.network.language.agent.v3.GCPhase;
+import org.apache.skywalking.apm.network.language.agent.v3.JVMMetric;
+import org.apache.skywalking.apm.network.language.agent.v3.JVMMetricCollection;
+import org.apache.skywalking.apm.network.language.agent.v3.JVMMetricReportServiceGrpc;
+import org.apache.skywalking.apm.network.language.agent.v3.Memory;
+import org.apache.skywalking.apm.network.language.agent.v3.MemoryPool;
+import org.apache.skywalking.apm.network.language.agent.v3.PoolType;
+import org.apache.skywalking.apm.network.language.agent.v3.RefType;
+import org.apache.skywalking.apm.network.language.agent.v3.SegmentObject;
+import org.apache.skywalking.apm.network.language.agent.v3.SegmentReference;
+import org.apache.skywalking.apm.network.language.agent.v3.SpanLayer;
+import org.apache.skywalking.apm.network.language.agent.v3.SpanObject;
+import org.apache.skywalking.apm.network.language.agent.v3.SpanType;
+import org.apache.skywalking.apm.network.language.agent.v3.Thread;
+import org.apache.skywalking.apm.network.language.agent.v3.TraceSegmentReportServiceGrpc;
+import org.apache.skywalking.apm.network.logging.v3.LogData;
+import org.apache.skywalking.apm.network.logging.v3.LogDataBody;
+import org.apache.skywalking.apm.network.logging.v3.LogReportServiceGrpc;
+import org.apache.skywalking.apm.network.logging.v3.LogTags;
+import org.apache.skywalking.apm.network.logging.v3.TextLog;
+import org.apache.skywalking.apm.network.logging.v3.TraceContext;
+import org.apache.skywalking.apm.network.management.v3.InstancePingPkg;
+import org.apache.skywalking.apm.network.management.v3.InstanceProperties;
+import org.apache.skywalking.apm.network.management.v3.ManagementServiceGrpc;
+import org.apache.skywalking.oap.trace.analysis.checker.CheckerSegments;
+
+/**
+ * What SkyWalking agents send: the main flow is a trace of two linked segments (an HTTP entry, MySQL, Redis and an HTTP
+ * exit; then an HTTP entry and MySQL) with a log each, and the JVM metrics and heartbeats of every instance. Upstream's
+ * checker segments, one per rule branch, come with it at a few percent of its rate: enough to be in the profile, too
+ * few to bend the weights of the branches real traffic takes.
+ */
+final class NativeAgents implements Traffic {
+    static final int SERVICES = 20;
+    private static final int INSTANCES = 2;
+    private static final int TRACES = 25;
+    private static final String[] RESOURCES = {"carts", "orders", "users", "items", "prices", "stocks", "search", "pay"};
+
+    private final Oap oap;
+    private final SplittableRandom random = new SplittableRandom(7);
+    private final List<SegmentObject> branches = CheckerSegments.all();
+
+    NativeAgents(final Oap oap) {
+        this.oap = oap;
+    }
+
+    @Override
+    public String name() {
+        return "native agents";
+    }
+
+    @Override
+    public long periodMillis() {
+        return 100;
+    }
+
+    @Override
+    public int send(final int round) {
+        final StreamObserver<SegmentObject> segments =
+            TraceSegmentReportServiceGrpc.newStub(oap.channel).collect(oap.ignore());
+        final StreamObserver<LogData> logs = LogReportServiceGrpc.newStub(oap.channel).collect(oap.ignore());
+        for (int i = 0; i < TRACES; i++) {
+            trace(round * TRACES + i, segments, logs);
+        }
+        segments.onNext(branch(branches.get(round % branches.size()), round));
+        segments.onCompleted();
+        logs.onCompleted();
+        if (round % 10 == 0) {
+            instances(round / 10);
+        }
+        return TRACES * 2 + 1;
+    }
+
+    static String service(final int instance) {
+        return "agent::shop-" + instance / INSTANCES;
+    }
+
+    static String instance(final int instance) {
+        return "shop-" + instance / INSTANCES + "-" + instance % INSTANCES + "@10.0.0." + (instance + 1);
+    }
+
+    static KeyStringValuePair tag(final String key, final String value) {
+        return KeyStringValuePair.newBuilder().setKey(key).setValue(value).build();
+    }
+
+    private static String endpoint(final int resource) {
+        return "GET:/api/v1/" + RESOURCES[resource] + "/{id}";
+    }
+
+    private void trace(final int sequence, final StreamObserver<SegmentObject> segments,
+                       final StreamObserver<LogData> logs) {
+        final int all = SERVICES * INSTANCES;
+        final int caller = sequence % all;
+        final int callee = (caller * 7 + 3 + random.nextInt(3)) % all;
+        final String traceId = Long.toHexString(random.nextLong()) + ".1." + sequence;
+        final String peer = "10.0.0." + (callee + 1) + ":8080";
+        final int millis = 20 + random.nextInt(80);
+        final long start = System.currentTimeMillis() - 200;
+        final boolean error = random.nextInt(50) == 0;
+        final int called = random.nextInt(RESOURCES.length);
+        final int entered = random.nextInt(RESOURCES.length);
+
+        final SegmentObject first = segment(traceId, ".a", caller)
+            .addSpans(span(3, 0, start + 12, millis - 14, "/api/v1/" + RESOURCES[called] + "/{id}", SpanType.Exit,
+                           SpanLayer.Http, 2)
+                          .setPeer(peer).setIsError(error)
+                          .addTags(tag("url", "http://" + peer + "/api/v1/" + RESOURCES[called] + "/17"))
+                          .addTags(tag("http.method", "GET")))
+            .addSpans(span(2, 0, start + 6, 1 + random.nextInt(random.nextInt(50) == 0 ? 200 : 4), "Redis/GET",
+                           SpanType.Exit, SpanLayer.Cache, 57)
+                          .setPeer("redis-" + caller % 5 + ".cache:6379")
+                          .addTags(tag("cache.type", "Redis")).addTags(tag("cache.op", "read"))
+                          .addTags(tag("cache.cmd", "GET"))
+                          .addTags(tag("cache.key", "session:" + random.nextInt(1 << 20))))
+            .addSpans(sql(1, start + 2))
+            .addSpans(entry(start, millis, entered, error)).build();
+        final SegmentObject second = segment(traceId, ".b", callee)
+            .addSpans(sql(1, start + 18))
+            .addSpans(entry(start + 14, millis - 18, called, error).addRefs(
+                SegmentReference.newBuilder().setRefType(RefType.CrossProcess).setTraceId(traceId)
+                                .setParentTraceSegmentId(first.getTraceSegmentId()).setParentSpanId(3)
+                                .setParentService(service(caller)).setParentServiceInstance(instance(caller))
+                                .setParentEndpoint(endpoint(entered)).setNetworkAddressUsedAtPeer(peer))).build();
+        for (final SegmentObject segment : List.of(first, second)) {
+            segments.onNext(segment);
+            logs.onNext(log(segment));
+        }
+    }
+
+    private static SegmentObject.Builder segment(final String traceId, final String suffix, final int instance) {
+        return SegmentObject.newBuilder().setTraceId(traceId).setTraceSegmentId(traceId + suffix)
+                            .setService(service(instance)).setServiceInstance(instance(instance));
+    }
+
+    private static SpanObject.Builder span(final int id, final int parent, final long start, final int millis,
+                                           final String operation, final SpanType type, final SpanLayer layer,
+                                           final int component) {
+        return SpanObject.newBuilder().setSpanId(id).setParentSpanId(parent).setStartTime(start)
+                         .setEndTime(start + Math.max(1, millis)).setOperationName(operation).setSpanType(type)
+                         .setSpanLayer(layer).setComponentId(component);
+    }
+
+    private static SpanObject.Builder entry(final long start, final int millis, final int resource, final boolean error) {
+        return span(0, -1, start, millis, endpoint(resource), SpanType.Entry, SpanLayer.Http, 14)
+            .addTags(tag("url", "http://shop.example.com/api/v1/" + RESOURCES[resource] + "/9"))
+            .addTags(tag("http.method", "GET")).addTags(tag("http.status_code", error ? "500" : "200")).setIsError(error);
+    }
+
+    private SpanObject.Builder sql(final int id, final long start) {
+        // Every 50th statement is past the slow threshold
+        return span(id, 0, start, random.nextInt(50) == 0 ? 300 + random.nextInt(300) : 1 + random.nextInt(6),
+                    "Mysql/JDBI/PreparedStatement/executeQuery", SpanType.Exit, SpanLayer.Database, 33)
+            .setPeer("mysql-" + random.nextInt(5) + ".db:3306").addTags(tag("db.type", "Mysql"))
+            .addTags(tag("db.instance", "shop"))
+            .addTags(tag("db.statement", "SELECT id, name FROM t_" + random.nextInt(50) + " WHERE id = ?"));
+    }
+
+    private LogData log(final SegmentObject segment) {
+        return LogData.newBuilder().setTimestamp(System.currentTimeMillis()).setService(segment.getService())
+            .setServiceInstance(segment.getServiceInstance())
+            .setEndpoint(segment.getSpans(segment.getSpansCount() - 1).getOperationName())
+            .setTraceContext(TraceContext.newBuilder().setTraceId(segment.getTraceId())
+                                         .setTraceSegmentId(segment.getTraceSegmentId()))
+            .setTags(LogTags.newBuilder().addData(tag("level", random.nextInt(20) == 0 ? "ERROR" : "INFO"))
+                            .addData(tag("logger", "com.example.api.ItemController")))
+            .setBody(LogDataBody.newBuilder().setType("TEXT").setText(TextLog.newBuilder().setText(
+                "handled item " + random.nextInt(1 << 20) + " in " + random.nextInt(80) + " ms"))).build();
+    }
+
+    /**
+     * The fixture as if it happened now, under ids of its own.
+     */
+    private static SegmentObject branch(final SegmentObject fixture, final int round) {
+        final long shift = System.currentTimeMillis() - 1000 - CheckerSegments.START;
+        final String suffix = "." + round;
+        final SegmentObject.Builder segment = fixture.toBuilder();
+        if (!segment.getTraceId().isEmpty()) {
+            segment.setTraceId(segment.getTraceId() + suffix);
+        }
+        segment.setTraceSegmentId(segment.getTraceSegmentId() + suffix);
+        for (final SpanObject.Builder span : segment.getSpansBuilderList()) {
+            span.setStartTime(span.getStartTime() + shift).setEndTime(span.getEndTime() + shift);
+        }
+        return segment.build();
+    }
+
+    private void instances(final int second) {
+        for (int i = 0; i < SERVICES * INSTANCES; i++) {
+            final long used = 200_000_000L + random.nextInt(800_000_000);
+            final JVMMetric metric = JVMMetric.newBuilder().setTime(System.currentTimeMillis())
+                .setCpu(CPU.newBuilder().setUsagePercent(random.nextDouble() * 60))
+                .addMemory(Memory.newBuilder().setIsHeap(true).setMax(2L << 30).setUsed(used).setCommitted(2L << 30))
+                .addMemory(Memory.newBuilder().setMax(-1).setUsed(120_000_000).setCommitted(150_000_000))
+                .addMemoryPool(MemoryPool.newBuilder().setType(PoolType.NEWGEN_USAGE).setMax(1L << 30).setUsed(used / 2))
+                .addMemoryPool(MemoryPool.newBuilder().setType(PoolType.OLDGEN_USAGE).setMax(1L << 30).setUsed(used / 2))
+                .addMemoryPool(MemoryPool.newBuilder().setType(PoolType.METASPACE_USAGE).setMax(1L << 28).setUsed(90_000_000))
+                .addGc(GC.newBuilder().setPhase(GCPhase.NEW).setCount(random.nextInt(3)).setTime(random.nextInt(40)))
+                .addGc(GC.newBuilder().setPhase(GCPhase.OLD))
+                .setThread(Thread.newBuilder().setLiveCount(200).setDaemonCount(180).setPeakCount(240)
+                                 .setRunnableStateThreadCount(20).setWaitingStateThreadCount(120)
+                                 .setTimedWaitingStateThreadCount(60))
+                .setClazz(Class.newBuilder().setLoadedClassCount(18000).setTotalLoadedClassCount(18100)).build();
+            JVMMetricReportServiceGrpc.newStub(oap.channel).collect(
+                JVMMetricCollection.newBuilder().setService(service(i)).setServiceInstance(instance(i))
+                                   .addMetrics(metric).build(), oap.ignore());
+            // Half of them report as .NET processes do
+            if (i % 2 == 0) {
+                CLRMetricReportServiceGrpc.newStub(oap.channel).collect(
+                    CLRMetricCollection.newBuilder().setService(service(i)).setServiceInstance(instance(i)).addMetrics(
+                        CLRMetric.newBuilder().setTime(System.currentTimeMillis())
+                            .setCpu(CPU.newBuilder().setUsagePercent(random.nextDouble() * 60))
+                            .setGc(ClrGC.newBuilder().setGen0CollectCount(3).setGen1CollectCount(1).setHeapMemory(used))
+                            .setThread(ClrThread.newBuilder().setAvailableWorkerThreads(100).setMaxWorkerThreads(200)
+                                .setAvailableCompletionPortThreads(80).setMaxCompletionPortThreads(100))).build(),
+                    oap.ignore());
+            }
+            if (second % 60 == 0) {
+                ManagementServiceGrpc.newStub(oap.channel).reportInstanceProperties(
+                    InstanceProperties.newBuilder().setService(service(i)).setServiceInstance(instance(i))
+                                      .addProperties(tag("OS Name", "Linux")).addProperties(tag("language", "java"))
+                                      .addProperties(tag("ipv4", "10.0.0." + (i + 1))).build(), oap.ignore());
+            } else if (second % 10 == 0) {
+                ManagementServiceGrpc.newStub(oap.channel).keepAlive(
+                    InstancePingPkg.newBuilder().setService(service(i)).setServiceInstance(instance(i)).build(),
+                    oap.ignore());
+            }
+        }
+    }
+}
