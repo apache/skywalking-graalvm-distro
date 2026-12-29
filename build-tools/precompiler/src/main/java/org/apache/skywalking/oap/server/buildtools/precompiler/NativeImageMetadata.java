@@ -109,9 +109,11 @@ final class NativeImageMetadata {
         }
 
         // Full access: Armeria reflects on the handlers' route annotations, graphql-java-tools maps the schema onto the
-        // resolvers and types, Jackson and Gson read the query entities
+        // resolvers and types, Jackson and Gson read the query entities, Jackson binds the Elasticsearch client's JSON and
+        // creates the serializers a class names, Gson binds the classes naming a field for it
         String[] fullAccessManifests = {
-            "ArmeriaHandlers.txt", "GraphQLResolvers.txt", "GraphQLTypes.txt", "QueryEntityClasses.txt"
+            "ArmeriaHandlers.txt", "GraphQLResolvers.txt", "GraphQLTypes.txt", "QueryEntityClasses.txt",
+            "ElasticsearchJson.txt", "JacksonCodecs.txt", "GsonTypes.txt"
         };
         for (String manifest : fullAccessManifests) {
             for (String className : readClassNames(annotationScanDir.resolve(manifest))) {
@@ -156,7 +158,22 @@ final class NativeImageMetadata {
             "org.apache.skywalking.oap.query.stream.handler.StreamJson$GraphQLSpan",
             "org.apache.skywalking.oap.query.stream.handler.OTLPTraceStreamCondition",
             "org.apache.skywalking.oap.server.core.query.stream.QueryStreamCompletion",
-            "org.apache.skywalking.oap.server.core.query.type.trace.v2.StreamedTrace"
+            "org.apache.skywalking.oap.server.core.query.type.trace.v2.StreamedTrace",
+            // Profiling: what Gson writes into the storage and reads back. Without its fields a type
+            // is written as {}, so the query answers an empty tree or policy
+            "org.apache.skywalking.oap.server.library.jfr.type.FrameTree",
+            "org.apache.skywalking.oap.server.library.pprof.type.FrameTree",
+            "org.apache.skywalking.oap.server.core.query.type.EBPFProfilingTaskContinuousProfiling",
+            "org.apache.skywalking.oap.server.core.profiling.continuous.storage.ContinuousProfilingPolicyConfiguration",
+            "org.apache.skywalking.oap.server.core.profiling.continuous.storage.ContinuousProfilingPolicyConfiguration$CheckItem",
+            // The events the async-profiler converter's JfrReader creates by their (JfrReader) constructor: without them
+            // it refuses every profile
+            "one.jfr.event.CPULoad",
+            "one.jfr.event.GCHeapSummary",
+            "one.jfr.event.ObjectCount",
+            // Elasticsearch storage: Gson reads the analyzer settings (oapAnalyzer, oapLogAnalyzer) and writes them into
+            // the index settings. The scan for Gson's types does not see it: no storage plugin is on this class path
+            "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.base.AnalyzerSetting"
         };
         for (String className : configPojos) {
             entries.add(fullAccessEntry(className));

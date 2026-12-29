@@ -17,8 +17,13 @@
 
 package org.apache.skywalking.oap.server.buildtools.precompiler;
 
+import com.fasterxml.jackson.databind.JsonDeserializer;
+import com.fasterxml.jackson.databind.JsonSerializer;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.reflect.ClassPath;
+import com.google.gson.annotations.SerializedName;
 import com.google.protobuf.Message;
 import com.linecorp.armeria.server.annotation.Decorator;
 import com.linecorp.armeria.server.annotation.ExceptionHandler;
@@ -74,6 +79,7 @@ import org.apache.skywalking.oap.server.core.analysis.meter.function.MeterFuncti
 import org.apache.skywalking.oap.server.core.annotation.AnnotationListener;
 import org.apache.skywalking.oap.server.core.remote.data.StreamData;
 import org.apache.skywalking.oap.server.core.storage.type.StorageBuilder;
+import org.apache.skywalking.oap.server.library.module.Service;
 
 import static org.apache.skywalking.oap.server.buildtools.common.ProtobufMessages.generatedMessage;
 import static org.apache.skywalking.oap.server.buildtools.precompiler.BuildIntermediates.writeManifest;
@@ -128,13 +134,20 @@ final class ClasspathScans {
         writeManifest(annotationScanDir.resolve("ArmeriaHandlers.txt"), armeriaHandlers);
         writeManifest(annotationScanDir.resolve("HttpBodyTypes.txt"), scanHttpBodyTypes(armeriaHandlers));
 
-        writeManifest(annotationScanDir.resolve("GraphQLResolvers.txt"),
-            scanGraphQLResolvers(allClasses));
-        writeManifest(annotationScanDir.resolve("GraphQLTypes.txt"),
-            scanGraphQLTypes(allClasses));
+        List<String> graphQLResolvers = scanGraphQLResolvers(allClasses);
+        writeManifest(annotationScanDir.resolve("GraphQLResolvers.txt"), graphQLResolvers);
+        Set<String> graphQLTypes = new TreeSet<>(scanGraphQLTypes(allClasses));
+        graphQLTypes.addAll(scanResolverTypes(graphQLResolvers));
+        writeManifest(annotationScanDir.resolve("GraphQLTypes.txt"), new ArrayList<>(graphQLTypes));
 
         writeManifest(annotationScanDir.resolve("QueryEntityClasses.txt"),
             scanQueryEntityClasses(allClasses));
+        writeManifest(annotationScanDir.resolve("ElasticsearchJson.txt"),
+            scanElasticsearchJson(allClasses));
+        writeManifest(annotationScanDir.resolve("JacksonCodecs.txt"),
+            scanJacksonCodecs(allClasses));
+        writeManifest(annotationScanDir.resolve("GsonTypes.txt"),
+            scanGsonTypes(allClasses));
         return new Result(scannedClassManifests, meterFunctions);
     }
 
@@ -437,14 +450,14 @@ final class ClasspathScans {
 
     /**
      * The POJOs HTTP handlers serialize through Jackson or Gson, found by package (the patterns below): the query
-     * plugins' entities (PromQL, LogQL, TraceQL, ...), the admin-server family's responses, the status module's
+     * plugins' entities (PromQL, LogQL, TraceQL, ...), the admin-server family's requests and responses, the status module's
      * debugging bodies and the alarm status. Nested classes are included, interfaces left out.
      */
     private static List<String> scanQueryEntityClasses(
         ImmutableSet<ClassPath.ClassInfo> allClasses) {
 
         // Match: org.apache.skywalking.oap.query.<plugin>.entity[.<sub>].<ClassName>
-        //        org.apache.skywalking.oap.server.admin.<module>.response.<ClassName>
+        //        org.apache.skywalking.oap.server.admin.<module>.request|response.<ClassName>
         //        org.apache.skywalking.oap.server.admin.status[.<sub>].Debugging*Rsp (the /debugging/* YAML bodies)
         //        org.apache.skywalking.oap.server.core.alarm.provider.status.<ClassName> (the /status/alarm/* bodies,
         //        Gson both ways: each node's status is printed, then parsed and merged by the node answering)
@@ -452,12 +465,12 @@ final class ClasspathScans {
         for (ClassPath.ClassInfo classInfo : allClasses) {
             String name = classInfo.getName();
             boolean queryEntity = name.startsWith("org.apache.skywalking.oap.query.") && name.contains(".entity.");
-            boolean adminResponse = name.startsWith("org.apache.skywalking.oap.server.admin.")
-                && name.contains(".response.");
+            boolean adminBody = name.startsWith("org.apache.skywalking.oap.server.admin.")
+                && (name.contains(".request.") || name.contains(".response."));
             boolean debuggingResponse = name.startsWith("org.apache.skywalking.oap.server.admin.status.")
                 && classInfo.getSimpleName().startsWith("Debugging") && classInfo.getSimpleName().endsWith("Rsp");
             boolean alarmStatus = name.startsWith("org.apache.skywalking.oap.server.core.alarm.provider.status.");
-            if (!queryEntity && !adminResponse && !debuggingResponse && !alarmStatus) {
+            if (!queryEntity && !adminBody && !debuggingResponse && !alarmStatus) {
                 continue;
             }
             Class<?> aClass = classInfo.load();
@@ -477,6 +490,75 @@ final class ClasspathScans {
         Collections.sort(sorted);
         log.info("Scanned query entity classes: {} classes", sorted.size());
         return sorted;
+    }
+
+    /**
+     * What the Elasticsearch client's Jackson codecs reflect on: the requests they write, the answers they read, and the
+     * serializers and deserializers these name. By package, {@code requests} and {@code response}, nested classes
+     * included, so the class upstream adds there is in: an answer's class missing from the image would not fail, the
+     * codecs ignore unknown properties, so it would read as an empty answer.
+     */
+    private static List<String> scanElasticsearchJson(
+        ImmutableSet<ClassPath.ClassInfo> allClasses) {
+
+        List<Class<?>> classes = new ArrayList<>();
+        for (ClassPath.ClassInfo classInfo : allClasses) {
+            String name = classInfo.getName();
+            if (name.startsWith("org.apache.skywalking.library.elasticsearch.requests.")
+                || name.startsWith("org.apache.skywalking.library.elasticsearch.response.")) {
+                collectNested(classInfo.load(), classes);
+            }
+        }
+        List<String> result = classes.stream()
+            .filter(c -> !c.isInterface()).map(Class::getName).sorted().collect(Collectors.toList());
+        log.info("Scanned Elasticsearch client JSON classes: {} classes", result.size());
+        return result;
+    }
+
+    /**
+     * The serializers and deserializers a class names for its own type through {@code @JsonSerialize} /
+     * {@code @JsonDeserialize}, which Jackson creates by their no-arg constructor: {@code StorageDataComplexObject}'s
+     * writes the histogram, percentile and labeled values of the Elasticsearch documents, and without it the whole bulk
+     * holding one is lost.
+     */
+    private static List<String> scanJacksonCodecs(
+        ImmutableSet<ClassPath.ClassInfo> allClasses) {
+
+        List<Class<?>> classes = new ArrayList<>();
+        for (ClassPath.ClassInfo classInfo : allClasses) {
+            collectNested(classInfo.load(), classes);
+        }
+        Set<String> result = new TreeSet<>();
+        for (Class<?> aClass : classes) {
+            JsonSerialize serialize = aClass.getAnnotation(JsonSerialize.class);
+            if (serialize != null && serialize.using() != JsonSerializer.None.class) {
+                result.add(serialize.using().getName());
+            }
+            JsonDeserialize deserialize = aClass.getAnnotation(JsonDeserialize.class);
+            if (deserialize != null && deserialize.using() != JsonDeserializer.None.class) {
+                result.add(deserialize.using().getName());
+            }
+        }
+        log.info("Scanned Jackson codecs: {} classes", result.size());
+        return new ArrayList<>(result);
+    }
+
+    /**
+     * The classes with a field Gson binds by its {@code @SerializedName}: the policies and the network profiling
+     * settings in the rover's commands. Gson writes a class missing from the image as {@code {}}.
+     */
+    private static List<String> scanGsonTypes(
+        ImmutableSet<ClassPath.ClassInfo> allClasses) {
+
+        List<Class<?>> classes = new ArrayList<>();
+        for (ClassPath.ClassInfo classInfo : allClasses) {
+            collectNested(classInfo.load(), classes);
+        }
+        List<String> result = classes.stream()
+            .filter(c -> Arrays.stream(c.getDeclaredFields()).anyMatch(f -> f.isAnnotationPresent(SerializedName.class)))
+            .map(Class::getName).distinct().sorted().collect(Collectors.toList());
+        log.info("Scanned Gson types: {} classes", result.size());
+        return result;
     }
 
     /**
@@ -553,6 +635,33 @@ final class ClasspathScans {
         }
         log.info("Scanned GraphQL types: {} matched from {} schema types",
             result.size(), graphqlTypeNames.size());
+        return result;
+    }
+
+    /**
+     * The classes the resolvers' methods take and return, and the classes their fields hold. graphql-java-tools binds a
+     * schema type to the class in the method's signature, whatever its name: {@code AsyncProfilerAnalyzationRequest} is
+     * upstream's {@code AsyncProfilerAnalyzatonRequest}, which {@link #scanGraphQLTypes} cannot match by name.
+     */
+    static List<String> scanResolverTypes(List<String> resolvers) {
+        Set<Class<?>> types = new LinkedHashSet<>();
+        for (String resolver : resolvers) {
+            Class<?> resolverClass = loadClass(resolver);
+            Map<TypeVariable<?>, Type> bindings = typeBindings(resolverClass);
+            for (Method method : resolverClass.getMethods()) {
+                // A resolver's accessor of the core service it asks is no query
+                if (method.getDeclaringClass() == Object.class
+                    || Service.class.isAssignableFrom(method.getReturnType())) {
+                    continue;
+                }
+                for (Type parameter : method.getGenericParameterTypes()) {
+                    collectBodyTypes(parameter, bindings, types);
+                }
+                collectBodyTypes(method.getGenericReturnType(), bindings, types);
+            }
+        }
+        List<String> result = types.stream().map(Class::getName).sorted().collect(Collectors.toList());
+        log.info("Scanned GraphQL resolver types: {} classes", result.size());
         return result;
     }
 

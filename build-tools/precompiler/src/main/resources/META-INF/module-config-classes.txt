@@ -61,5 +61,6 @@ org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$T
 org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$Trace
 org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$TracePipeline
 org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageConfig$ZipkinTrace
+org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig
 org.apache.skywalking.oap.server.telemetry.prometheus.PrometheusConfig
 org.apache.skywalking.oap.trace.analyzer.v2.provider.TraceAnalyzerModuleConfig

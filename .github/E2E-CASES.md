@@ -4,11 +4,11 @@ Applicable end-to-end test cases immigrated from upstream `skywalking/test/e2e-v
 
 **Constraints:**
 - OAP runs as **native binary** (not JVM)
-- Storage: **BanyanDB only**
+- Storage: **BanyanDB**, with the storage suite also on **Elasticsearch** and **OpenSearch**
 - Cluster: **standalone** or **Kubernetes** (no Zookeeper, no etcd)
 
-Upstream cases that use Elasticsearch/MySQL/PostgreSQL storage, or require
-Zookeeper/etcd clustering, are excluded.
+Upstream cases that use MySQL/PostgreSQL storage, or require Zookeeper/etcd clustering, are excluded, and so are
+the Elasticsearch variants of cases adopted on BanyanDB: the storage cases cover that provider.
 
 ---
 
@@ -26,6 +26,8 @@ Every case below is in the CI matrix (`.github/workflows/ci.yml`) and runs again
 | Log | `log/` | `receiver-log`, LAL engine |
 | Meter | `meter/` | `receiver-meter`, MAL (`meter-analyzer-config`), virtual cache/DB |
 | Trace Profiling | `trace-profiling/` | Trace profiling lifecycle |
+| Async Profiler | `async-profiler/` | `receiver-async-profiler`: task, JFR upload and parsing, stored frame trees |
+| pprof | `pprof/` | `receiver-pprof`: task, profile upload and parsing, stored frame trees (Go agent) |
 | VM Telegraf | `vm-telegraf/` | `receiver-telegraf` |
 | VM Zabbix | `vm-zabbix/` | `receiver-zabbix` (disabled by default) |
 | Zipkin | `zipkin/` | `receiver-zipkin`, `query-zipkin` (disabled by default) |
@@ -69,6 +71,9 @@ Every case below is in the CI matrix (`.github/workflows/ci.yml`) and runs again
 | BanyanDB Trace Sampling | `banyandb-trace-sampling/` | `banyandb-trace-sampling` OTel rules (plugin-capable BanyanDB running the sampler chain) |
 | BanyanDB Auth Rotation | `banyandb-auth-rotation/` | BanyanDB credential hot-reload (`secretsManagementFile`) + storage suite |
 | BanyanDB CA Rotation | `banyandb-ca-rotation/` | BanyanDB TLS trust CA rotation (old+new CA, new server cert, new CA only) + storage suite, then rejection of an unrelated CA |
+| Storage Elasticsearch | `storage-elasticsearch/` | Storage suite on Elasticsearch 9 (`SW_STORAGE=elasticsearch`) + upstream's extra Elasticsearch queries |
+| Storage Elasticsearch Sharding | `storage-elasticsearch-sharding/` | The same on Elasticsearch 8 with an index per aggregation function (`SW_STORAGE_ES_LOGIC_SHARDING`) |
+| Storage OpenSearch | `storage-opensearch/` | Storage suite on OpenSearch 3 over HTTPS with mTLS (JKS truststore, PKCS12 keystore) and basic auth |
 | OTLP Traces Native | `otlp-traces-native/` | Native OTLP span storage (`otlpTraceStorage: otlp`), TraceQL `/otlp` datasource, `trace-analyzer` (TAL `otlp-general`: services, topology, metrics, slow statements) |
 | Server Clusters OTLP | `server-clusters-otlp/` | `server-clusters.yml` through TAL `findServerClusterName` in the pre-compiled `otlp-general` rule: an OTel Python confluent-kafka producer (`kafka:9092`) and consumer (`kafka-node:9092`) meet at one `OTLP_VIRTUAL_MQ` broker |
 | OTLP Traces Cluster | `otlp-traces-cluster/` | kind, two OAP replicas on the Kubernetes coordinator: TAL span pairing across nodes (each call's CLIENT and SERVER halves reach different replicas; its alias needs the `PairingFact` to cross to the trace's owner) |
@@ -182,9 +187,10 @@ Every case below is in the CI matrix (`.github/workflows/ci.yml`) and runs again
 
 ## Excluded — wrong storage backend
 
-These upstream cases use Elasticsearch, MySQL, or PostgreSQL and are not applicable:
+These upstream cases use MySQL or PostgreSQL, which the image does not ship, or are the Elasticsearch variant of a
+case adopted on BanyanDB:
 
-- `storage/elasticsearch/`, `storage/mysql/`, `storage/postgres/`
+- `storage/mysql/`, `storage/postgres/`
 - `alarm/es/`, `alarm/mysql/`, `alarm/postgres/`
 - `event/es/`, `event/mysql/`, `event/postgres/`
 - `log/es/`, `log/mysql/`, `log/postgres/`

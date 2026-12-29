@@ -190,6 +190,11 @@
             <groupId>org.apache.skywalking</groupId>
             <artifactId>storage-banyandb-plugin</artifactId>
         </dependency>
+        <!-- Storage: Elasticsearch / OpenSearch -->
+        <dependency>
+            <groupId>org.apache.skywalking</groupId>
+            <artifactId>storage-elasticsearch-plugin</artifactId>
+        </dependency>
 
         <!-- Cluster: Standalone -->
         <dependency>

@@ -11,8 +11,14 @@ image. As upstream, `application.yml` decides which of them run and picks each o
 | Provider | Status |
 |----------|--------|
 | **BanyanDB** | Included (default) |
-| Elasticsearch | Not included |
-| H2 / MySQL / PostgreSQL / OpenSearch | Not included |
+| **Elasticsearch / OpenSearch** | Included (`SW_STORAGE=elasticsearch`) |
+| H2 / MySQL / PostgreSQL | Not included |
+
+CI runs the storage suite on BanyanDB at the version in upstream's e2e environment, on Elasticsearch 9.3.0, on
+Elasticsearch 8.18.8 with the metrics sharded into an index per aggregation function
+(`SW_STORAGE_ES_LOGIC_SHARDING=true`), and on OpenSearch 3.0.0 over HTTPS, which requires a client certificate, and
+basic auth. Whole-trace queries and the streaming queries need BanyanDB: see
+[Configuration](configuration.md#storage).
 
 ### Cluster
 
@@ -105,6 +111,7 @@ The same settings as upstream. gRPC TLS runs on the JDK TLS provider instead of 
 | Receiver gRPC (`SW_RECEIVER_GRPC_PORT`) | `SW_RECEIVER_GRPC_SSL_*` | TLS; mTLS with `SW_RECEIVER_GRPC_SSL_TRUSTED_CAS_PATH` (`mtls` e2e) |
 | REST servers | `SW_*_REST_SSL_*` | HTTPS |
 | OAP → BanyanDB | `SW_STORAGE_BANYANDB_SSL_TRUST_CA_PATH` | TLS, CA reloaded on rotation (`banyandb-ca-rotation` e2e) |
+| OAP → Elasticsearch / OpenSearch | `SW_STORAGE_ES_HTTP_PROTOCOL=https`, `SW_STORAGE_ES_SSL_*` | TLS and mTLS with a JKS or PKCS12 truststore and keystore (`storage-opensearch` e2e) |
 
 ## Optional Modules
 
@@ -157,7 +164,7 @@ distribution if you need hot-update.
 | Runtime | JVM (JDK 11+) | GraalVM native image |
 | Startup | Compiles DSL rules at boot (~30s) | Pre-compiled at build time (instant) |
 | Binary | ~200MB+ of JARs + JVM | ~203MB self-contained binary |
-| Storage | ES, BanyanDB, H2, MySQL, PG, ... | BanyanDB only |
+| Storage | ES, BanyanDB, H2, MySQL, PG, ... | BanyanDB, ES / OpenSearch |
 | Cluster | ZK, K8s, Consul, Etcd, Nacos | Standalone, K8s |
 | Config | All dynamic config providers | K8s ConfigMap or none |
 | Module loading | SPI discovery of the providers on the classpath, selected by `application.yml` | Same, over the providers built into the image |
@@ -172,7 +179,7 @@ distribution if you need hot-update.
 - **Grafana**: TraceQL (Tempo) datasource when `traceQL` is enabled
 - **Zipkin**: Zipkin v2 API (receiver + query) when enabled
 - **Prometheus**: PromQL query API for Grafana integration
-- **BanyanDB**: Requires BanyanDB as the storage backend
+- **Storage**: Requires BanyanDB or Elasticsearch / OpenSearch as the storage backend
 
 ## Architecture
 
@@ -180,7 +187,7 @@ distribution if you need hot-update.
                     ┌──────────────────────────────────┐
                     │   SkyWalking GraalVM Native OAP  │
 Agents ──gRPC──────►│                                  │
-OTLP ──gRPC/HTTP───►│  Receivers → Analyzers → Storage │──► BanyanDB
+OTLP ──gRPC/HTTP───►│  Receivers → Analyzers → Storage │──► BanyanDB, or Elasticsearch / OpenSearch
 Zipkin ──HTTP──────►│                                  │
                     │  Query APIs (GraphQL/PromQL/...)  │◄── SkyWalking UI
                     │  Alarm → Webhooks                │

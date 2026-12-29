@@ -330,6 +330,9 @@
                                 <exclude>META-INF/annotation-scan/GraphQLResolvers.txt</exclude>
                                 <exclude>META-INF/annotation-scan/GraphQLTypes.txt</exclude>
                                 <exclude>META-INF/annotation-scan/QueryEntityClasses.txt</exclude>
+                                <exclude>META-INF/annotation-scan/ElasticsearchJson.txt</exclude>
+                                <exclude>META-INF/annotation-scan/JacksonCodecs.txt</exclude>
+                                <exclude>META-INF/annotation-scan/GsonTypes.txt</exclude>
                                 <exclude>META-INF/*-v2-classes.txt</exclude>
                                 <exclude>META-INF/*-v2-rules.txt</exclude>
                                 <exclude>META-INF/oal-*.txt</exclude>

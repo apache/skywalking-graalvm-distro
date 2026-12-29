@@ -397,6 +397,10 @@ jobs:
             case: meter
           - name: Trace Profiling
             case: trace-profiling
+          - name: Async Profiler
+            case: async-profiler
+          - name: pprof
+            case: pprof
           - name: VM Telegraf
             case: vm-telegraf
           - name: VM Zabbix
@@ -485,6 +489,12 @@ jobs:
             case: banyandb-auth-rotation
           - name: BanyanDB CA Rotation
             case: banyandb-ca-rotation
+          - name: Storage Elasticsearch
+            case: storage-elasticsearch
+          - name: Storage Elasticsearch Sharding
+            case: storage-elasticsearch-sharding
+          - name: Storage OpenSearch
+            case: storage-opensearch
           - name: OTLP Traces Native
             case: otlp-traces-native
           - name: Server Clusters OTLP

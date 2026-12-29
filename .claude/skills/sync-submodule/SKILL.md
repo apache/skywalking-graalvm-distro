@@ -203,7 +203,7 @@ When upstream adds an e2e case for a new rule set, adopt it if it is compose-onl
     `ghcr.io/apache/skywalking/ui` image exists (11.0.0 dropped the bundled UI); see the comment in the env file
   - `SW_E2E_SERVICE_COMMIT` — last commit touching `test/e2e-v2/java-test-service/`
   - `SW_BANYANDB_COMMIT` — match upstream `test/e2e-v2/script/env`
-  - `SW_AGENT_JAVA_COMMIT` — match upstream
+  - `SW_AGENT_JAVA_COMMIT`, `SW_AGENT_GO_COMMIT` — match upstream
 - [ ] Add new e2e test cases if upstream added new features with e2e tests
 - [ ] Add new test entries to `.github/workflows/ci.yml` matrix
 

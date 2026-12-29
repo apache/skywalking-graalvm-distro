@@ -8,7 +8,7 @@ This is a **distribution** of the same Apache SkyWalking OAP server, compiled as
 native image. The observability features are identical. The differences are:
 
 - **Native binary** instead of JVM — faster startup, lower memory
-- **BanyanDB only** — no Elasticsearch/H2/MySQL/PostgreSQL support
+- **BanyanDB or Elasticsearch / OpenSearch storage** — no H2/MySQL/PostgreSQL support
 - **Built-in module set** — the modules and providers are chosen at build time; `application.yml` turns each on or off (a `-` selector, e.g. `SW_RECEIVER_PPROF=-`) and picks its provider, as upstream
 - **No runtime code generation** — all DSL compilation happens at build time
 
@@ -16,10 +16,12 @@ Your existing SkyWalking agents, UI, and tooling work unchanged.
 
 ### Can I use Elasticsearch as storage?
 
-No. This distro only supports BanyanDB. The Elasticsearch storage plugin requires
-dynamic class loading patterns that are incompatible with GraalVM native image.
+Yes. Set `SW_STORAGE=elasticsearch` and `SW_STORAGE_ES_CLUSTER_NODES`; the same provider serves OpenSearch, as
+upstream. See the [storage settings](configuration.md#storage) and the versions CI runs in
+[Supported Features](supported-features.md#storage). BanyanDB stays the default.
 
-If you need Elasticsearch, use the standard upstream SkyWalking distribution.
+The JDBC storages (H2, MySQL, PostgreSQL) are not included. For those, use the standard upstream SkyWalking
+distribution.
 
 ### Can I use the standard SkyWalking UI?
 
@@ -46,7 +48,7 @@ HTTP servers. The native image runs gRPC TLS on the JDK TLS provider instead of 
 
 - **CPU**: amd64 or arm64
 - **Memory**: ~512MB minimum, 1GB+ recommended for production
-- **Storage**: BanyanDB instance (can run on same host or separately)
+- **Storage**: a BanyanDB instance or an Elasticsearch / OpenSearch cluster (can run on same host or separately)
 - **OS**: Linux (native binary). Docker images based on `debian:bookworm-slim`
 
 ### How do I run in Kubernetes?
@@ -87,8 +89,9 @@ See [Alarm documentation](https://skywalking.apache.org/docs/main/next/en/setup/
 
 Check for these common issues:
 
-1. **BanyanDB not reachable**: Ensure `SW_STORAGE_BANYANDB_TARGETS` points to a running BanyanDB.
-   The OAP server will retry but may fail if BanyanDB is not available during schema installation.
+1. **Storage not reachable**: Ensure `SW_STORAGE_BANYANDB_TARGETS` points to a running BanyanDB, or
+   `SW_STORAGE_ES_CLUSTER_NODES` to a running Elasticsearch / OpenSearch with `SW_STORAGE=elasticsearch`.
+   The OAP server will retry but may fail if the storage is not available during schema installation.
 
 2. **Port conflicts**: The default ports (12800, 11800) may be in use. Check with `netstat` or `ss`.
 
@@ -97,8 +100,8 @@ Check for these common issues:
 
 ### The boot fails with "no provider found"
 
-A module's selector names a provider the image does not ship, for example `SW_STORAGE=elasticsearch`: only
-BanyanDB is included. Upstream fails its boot the same way for a provider it does not have. Check
+A module's selector names a provider the image does not ship, for example `SW_STORAGE=mysql`: only
+BanyanDB and Elasticsearch / OpenSearch are included. Upstream fails its boot the same way for a provider it does not have. Check
 [Supported Features](supported-features.md) for the list of included modules and providers.
 
 ### The native OAP fails with "No .../config"

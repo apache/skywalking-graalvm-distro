@@ -30,26 +30,29 @@ import javassist.expr.NewExpr;
 import org.apache.skywalking.oap.server.buildtools.common.AcceptedModules;
 import org.apache.skywalking.oap.server.core.storage.StorageBuilderFactory;
 import org.apache.skywalking.oap.server.core.storage.StorageModule;
+import org.apache.skywalking.oap.server.library.module.ModuleProvider;
 import org.apache.skywalking.oap.server.storage.plugin.banyandb.BanyanDBStorageProvider;
+import org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchProvider;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * The precompiler generates the OAL storage builders with {@link StorageBuilderFactory.Default}, where upstream takes
- * the factory the storage provider registers: the shipped storage provider must register that one.
+ * the factory the storage provider registers: every shipped storage provider must register that one.
  */
 class ShippedStorageBuilderFactoryTest {
 
     @Test
-    void theShippedStorageRegistersTheBuilderFactoryThePrecompilerGeneratesOalBuildersWith() throws Exception {
-        final List<String> storages = AcceptedModules.ACCEPTED.stream()
-                                                              .filter(p -> StorageModule.NAME.equals(p.moduleName()))
-                                                              .map(AcceptedModules.ModuleProviderPair::providerName)
-                                                              .collect(Collectors.toList());
-        assertEquals(List.of(new BanyanDBStorageProvider().name()), storages);
-        assertEquals(Set.of(StorageBuilderFactory.Default.class.getName()),
-            builderFactoriesCreatedBy(BanyanDBStorageProvider.class));
+    void everyShippedStorageRegistersTheBuilderFactoryThePrecompilerGeneratesOalBuildersWith() throws Exception {
+        final List<ModuleProvider> storages = List.of(
+            new BanyanDBStorageProvider(), new StorageModuleElasticsearchProvider());
+        assertEquals(AcceptedModules.byModule().get(StorageModule.NAME),
+            storages.stream().map(ModuleProvider::name).collect(Collectors.toSet()));
+        for (final ModuleProvider storage : storages) {
+            assertEquals(Set.of(StorageBuilderFactory.Default.class.getName()),
+                builderFactoriesCreatedBy(storage.getClass()), storage.name());
+        }
     }
 
     private static Set<String> builderFactoriesCreatedBy(final Class<?> provider)
