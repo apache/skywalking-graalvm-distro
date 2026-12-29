@@ -133,8 +133,10 @@ For the project's own code add `EXTENSION_JARS=<jar> SOURCES=<its source tree>`,
 
 Here no sum ever went down, and what begins at line 419 is cold. Judge each condition that went one way:
 
-- **Production goes the other way too**: write the case. What senders really send is in the protocol's `.proto` file, in
-  their SDK, and in upstream's test samples.
+- **Production goes the other way too**: write the case. Prove it first: what senders really send is in the protocol's
+  `.proto` file, in their SDK, and in upstream's test samples, not in the name of the condition. In
+  `LogEntry2MetricsAdapter.requestProtocol` only a scheme other than http is gRPC, and Envoy logs gRPC calls with `http`:
+  that way stays cold in production too.
 - **Both ways ran, but not as in production**: an error that is half of the calls, a cache that never hits. Change the
   weight, the names or the rate, not the case.
 - **A call `met` one class where deployments have several**: a case for the others.
