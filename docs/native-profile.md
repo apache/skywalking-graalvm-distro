@@ -215,13 +215,14 @@ With `BASE_PROFILE` the gate at the end of the recording counts both, so it does
 benchmark or a copy of real traffic works too: run it against the instrumented image, which writes `default.iprof` into its
 working directory when it is stopped with `SIGTERM`.
 
-`profile-coverage` prints the share of that load's calls that went to methods the profile knows, and the most called others. Less than
-99.5%, or a method of your own among them with one of 100,000 calls, fails: a case is missing. When the others are nearly
-all `com.oracle.svm.core` classes of a garbage collector, the two images were built with different ones.
+`profile-coverage` prints the share of that load's calls that went to methods the profile knows, and the most called
+others. Less than 99.5%, or a method of your own among them with one of 100,000 calls, fails: a case is missing. When the
+others are nearly all `com.oracle.svm.core` classes of a garbage collector, the two images were built with different ones.
 
-The second prints the conditions that went a way in that load which the recording never took, such as those behind a setting
-that no scenario has. Record both with images of the same build: a condition is known by its place in the bytecode. `LEAST=<n>` is how often
-one has to go such a way to be listed, 500 times by default; take 20 for a light load, such as an e2e case.
+`read-profile` prints the conditions that went a way in that load which the recording never took, such as those behind a
+setting that no scenario has. Record both with images of the same build: a condition is known by its place in the bytecode.
+`LEAST=<n>` is how often one has to go such a way to be listed, 500 times by default; take 20 for a light load, such as an
+e2e case.
 
 ### Adding a Case
 

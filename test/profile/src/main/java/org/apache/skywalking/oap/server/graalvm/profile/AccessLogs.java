@@ -45,9 +45,9 @@ import org.apache.skywalking.satellite.envoy.accesslog.v3.SatelliteAccessLogServ
 
 /**
  * The access logs of a mesh's sidecars, with the peer metadata Istio puts in the filter state. Every call is logged
- * twice, by the caller's sidecar and by the callee's. One sidecar in ten logs TCP connections instead. One service in ten
- * is an ingress gateway: its callers are outside of the mesh and use HTTPS, so its logs name no downstream peer, and only
- * its own certificate.
+ * twice, by the caller's sidecar and by the callee's. A few sidecars log TCP connections instead. One service in ten is an
+ * ingress gateway: its callers are outside of the mesh and use HTTPS, so its logs name no downstream peer, and only its own
+ * certificate.
  */
 final class AccessLogs implements Traffic {
     private static final int SERVICES = 40;
@@ -82,7 +82,8 @@ final class AccessLogs implements Traffic {
             final int self = (round * SIDECARS_PER_ROUND + i) % (SERVICES * PODS);
             final StreamAccessLogsMessage.Builder message = StreamAccessLogsMessage.newBuilder();
             final boolean gateway = self / PODS % 10 == 4;
-            final boolean tcp = self % 10 == 9 && (!gateway || self < 10);
+            // Of the gateways only one pod logs TCP
+            final boolean tcp = self % 10 == 9 && (!gateway || self == 9);
             // One sidecar in twenty logs through a Satellite, which has one stream for all and names the node in each message
             final boolean throughSatellite = self % 20 == 1;
             final KeptStream<StreamAccessLogsMessage> stream = throughSatellite ? satellite : streams.get(self);

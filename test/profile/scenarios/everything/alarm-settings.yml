@@ -37,7 +37,7 @@ rules:
       - agent::shop-1
       - agent::shop-2
     period: 10
-    message: 99% of the requests to {name} take up to 5 s
+    message: One in a hundred requests to {name} takes more than 5 s
   endpoint_resp_time_rule:
     expression: avg(endpoint_resp_time) > 10000
     exclude-names:

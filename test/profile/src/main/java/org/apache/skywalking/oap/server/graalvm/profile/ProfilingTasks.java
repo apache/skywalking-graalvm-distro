@@ -44,8 +44,8 @@ import org.apache.skywalking.apm.network.pprof.v10.PprofTaskGrpc;
 
 /**
  * Trace profiling tasks a person creates, with the segment and the snapshots the agent sends for each, and some rounds
- * later what the UI shows of it. Now and then a task of async-profiler and one of pprof too, whose agents only report that they
- * could not run it: the files of a real agent come with the e2e cases, on one of the storages.
+ * later what the UI shows of it. Now and then a task of async-profiler and one of pprof too, whose agents only report that
+ * they could not run it: the files of a real agent come with the e2e cases, on one of the storages.
  */
 final class ProfilingTasks implements Traffic {
     private static final int SNAPSHOTS = 20;
