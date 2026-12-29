@@ -311,6 +311,11 @@ DURATION=150 make -C $DISTRO check-native-image SCENARIOS=everything [DOCKER_IMA
 
 - The build log names the profiles (`native profile: ...`), and so does the image's label
   `org.apache.skywalking.compiling-policy`.
+- GraalVM rates the profile while it builds, when `make` runs with
+  `NATIVE_IMAGE_OPTIONS="-H:+UnlockExperimentalVMOptions -H:+PGOPrintProfileQuality -H:-UnlockExperimentalVMOptions"`. In
+  `Profile applicability is 26.69%. Profile relevance is 98.63%.` the second is the share of the profile that fits this
+  code. It falls when the code moves on, so a `latest` far below that of its own commit is time for a new recording. The
+  first is the share of all code, libraries included, that the profile has something of: compare it between recordings only.
 - `check-native-image` runs the same traffic against it, of your own scenario too if you have one, and fails on a single
   query that was asked and never answered; the logs are in `OUT_DIR`, or in `test/profile/target/check`.
 - Say an image got faster only with a measurement: the same load, the same CPU and memory limits, against an image of
