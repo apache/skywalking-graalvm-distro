@@ -51,6 +51,8 @@ final class GraphqlQueries implements Queries {
     private final Names names;
     private final Map<String, JsonObject> types = new HashMap<>();
     private final List<JsonObject> queries = new ArrayList<>();
+    // Asked in every round: a storage serves only some of them, so no other one adds to their calls
+    private final List<JsonObject> traceSearches = new ArrayList<>();
     private final Map<String, String> failures = new TreeMap<>();
 
     GraphqlQueries(final Oap oap, final Names names) {
@@ -78,12 +80,15 @@ final class GraphqlQueries implements Queries {
         if (queries.isEmpty()) {
             introspect();
         }
-        int sent = 0;
+        final List<JsonObject> asked = new ArrayList<>(traceSearches);
         for (int i = 0; i < PER_ROUND; i++) {
-            final int sequence = round * PER_ROUND + i;
-            final JsonObject query = queries.get(sequence % queries.size());
+            asked.add(queries.get((round * PER_ROUND + i) % queries.size()));
+        }
+        int sent = 0;
+        for (int i = 0; i < asked.size(); i++) {
+            final JsonObject query = asked.get(i);
             final String name = query.get("name").getAsString();
-            final Names.Entity entity = names.entity(sequence % 2 == 0 ? "GENERAL" : null);
+            final Names.Entity entity = names.entity((round + i) % 2 == 0 ? "GENERAL" : null);
             final String error = ask(query, entity);
             if (error == null) {
                 failures.put(name, "");
@@ -104,10 +109,11 @@ final class GraphqlQueries implements Queries {
                                         .getAsJsonObject().getAsJsonObject("data").get("r");
         types.get(schema.getAsJsonObject("queryType").get("name").getAsString()).getAsJsonArray("fields").forEach(field -> {
             final String name = field.getAsJsonObject().get("name").getAsString();
-            // A storage answers trace searches through one of the two
-            final boolean otherTraceSearch =
-                name.startsWith(tracesV2.getAsBoolean() ? "queryBasicTraces" : "queryTraces");
-            if (!SKIPPED.contains(name) && !otherTraceSearch) {
+            if (name.startsWith("queryBasicTraces") || name.equals("queryTraces")) {
+                if (name.equals("queryTraces") == tracesV2.getAsBoolean()) {
+                    traceSearches.add(field.getAsJsonObject());
+                }
+            } else if (!SKIPPED.contains(name)) {
                 queries.add(field.getAsJsonObject());
             }
         });

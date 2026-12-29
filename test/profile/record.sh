@@ -52,7 +52,8 @@ MODE=${1:-record}
 ONLY_STORAGES=${STORAGES:-}
 ONLY_DURATION=${DURATION:-}
 export OAP_IMAGE=${OAP_IMAGE:-skywalking-oap-native:instrumented}
-export COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-native-profile}
+# A name of this run alone: what is stopped, read and removed below is found by it
+export COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-native-profile-$$}
 export OAP_CPUSET=${OAP_CPUSET:-} STORAGE_CPUSET=${STORAGE_CPUSET:-} LOAD_CPUSET=${LOAD_CPUSET:-}
 # The images the e2e tests pin
 eval "$(grep -E '^SW_(BANYANDB|AI_SESSIONIZER)_COMMIT=[0-9a-f]+$' "$ROOT/test/e2e/script/env")"
@@ -119,6 +120,7 @@ if [ "$MODE" = record ]; then
         fail "the last build here compiled other rules than $OAP_IMAGE carries: name the directory of its jars in LIBS"
 fi
 
+log "$OAP_IMAGE: created $(docker image inspect --format '{{.Created}}' "$OAP_IMAGE" | cut -d. -f1)"
 log "packaging the traffic"
 (cd "$ROOT" && ./mvnw -q -f test/profile/pom.xml package ${M2_REPO:+-Dmaven.repo.local="$M2_REPO"} ${PROFILE_MVN_ARGS:-})
 
@@ -199,7 +201,7 @@ e2e_cases() {
                 ! grep -Eq '[1-9][0-9]* passed' "$OUT/$run-e2e.log"; then
             FAILED="$FAILED $run"
         fi
-        oaps=$(docker ps --quiet --filter "ancestor=$OAP_IMAGE")
+        oaps=$(docker ps --quiet --filter "label=com.docker.compose.project=$GITHUB_RUN_ID" --filter "ancestor=$OAP_IMAGE")
         [ -n "$oaps" ] || fail "$run left no OAP running: see $OUT/$run-e2e.log and $OUT/e2e/logs"
         collect "$run" $oaps
         clean

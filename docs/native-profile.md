@@ -67,7 +67,7 @@ writing its own profile. The profiles are merged into the one that is published.
 variables. The CPUs of the OAP, the storage and the load can be pinned with `OAP_CPUSET`, `STORAGE_CPUSET` and
 `LOAD_CPUSET`, such as `0-7,24-31`; on a shared machine, keep them on separate physical cores.
 
-The run needs Docker, with limits that add up to 18 CPUs and 26 GB (the cluster scenario: 26 CPUs and 38 GB), `zstd` and
+The run needs Docker, with limits that add up to 18 CPUs and 26 GB (the cluster scenario: 24 CPUs and 36 GB), `zstd` and
 Python 3. The `e2e` scenario also needs [`e2e`](https://github.com/apache/skywalking-infra-e2e), `swctl` and `yq` on the
 `PATH`.
 
@@ -98,7 +98,7 @@ one typical use, which is what makes its code hot, and one brings the rest of th
 
 | In a scenario's directory | |
 |---|---|
-| `scenario.env` | `STORAGES`, `DURATION`, `TRAFFIC` (names, `name*2` for twice the rate) and `COVERS`, what this profile alone has to cover: regular expressions on the names of the coverage report |
+| `scenario.env` | `STORAGES`, `DURATION`, `TRAFFIC` (names, `name*2` for twice the rate; a wrong one prints them all) and `COVERS`, what this profile alone has to cover: regular expressions on the names of the coverage report |
 | `compose.yml` | optional: the OAP's settings and more services, merged into `test/profile/docker-compose.yml` |
 | `cases/`, `lib/` | optional: cases added to `test/profile/cases`, and jars with traffic of your own |
 | `e2e-cases.txt` | instead of all these: directories of e2e cases, with the reason for each |
@@ -126,8 +126,9 @@ make profile-coverage PGO_PROFILE=<file>,<file>   # of these profiles together
 | providers | an entry point in the package of the module provider was called, or other code there ran 100 times |
 
 The rest of the hand-written code is not judged: much of it only handles errors, or runs once at boot. The gate fails on
-a name that is neither covered nor listed with a reason in `test/profile/known-gaps.txt`, and on an entry there that is
-no longer true. The classes judged are the ones of the last build here; `LIBS=<directory>` names the jars of another one.
+a name that is neither covered nor listed with a reason in `test/profile/known-gaps.txt`, and on an entry there whose
+names are covered by now. The classes judged are the ones of the last build here; `LIBS=<directory>` names the jars of
+another one.
 
 ### Adding a Case
 
@@ -209,8 +210,18 @@ directory of all jars your image is made of, without it the last build here. Whe
 
 ### Recording Your Own
 
-Write a scenario directory in your repository, with your settings, cases and `Traffic` classes, and run it on your
-instrumented image, with scenarios of this repository if you like:
+Write a scenario directory in your repository, with your settings, cases and `Traffic` classes. Its `scenario.env` can be
+as short as this, and a receiver or a query API that is off by default is turned on in its `compose.yml`, as
+`scenarios/everything/compose.yml` does:
+
+```bash
+STORAGES=elasticsearch
+DURATION=180
+TRAFFIC="tracks otlp-metrics logs graphql mqe"
+COVERS="otel_rules_fleet_.* fleet_L\d+_.*"
+```
+
+Run it on your instrumented image, with scenarios of this repository if you like:
 
 ```bash
 make -C $DISTRO native-image-instrumented docker-native-instrumented RULES_OVERLAY=$PWD/rules DOCKER_IMAGE=my-oap
@@ -231,7 +242,7 @@ commas.
 | `OUT_DIR` | where the result goes |
 | `BASE_PROFILE` | profiles the recording will be used together with, counted by the gate |
 | `EXTENSION_JARS`, `LIBS` | as above |
-| `KNOWN_GAPS` | known-gaps files used instead of the one here: start from a copy, as an entry for a rule you excluded fails the gate |
+| `KNOWN_GAPS` | known-gaps files used instead of the one here. To add yours to it, name both |
 
 - Relative paths in a scenario's `compose.yml` start at `test/profile`; `${SCENARIO_DIR}` is the scenario's directory.
   What the traffic has to wait for, such as a sender of yours, goes into `depends_on` of the `traffic` service.

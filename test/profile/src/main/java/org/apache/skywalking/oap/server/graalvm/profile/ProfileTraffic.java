@@ -44,6 +44,7 @@ public final class ProfileTraffic {
         private final LongAdder sent = new LongAdder();
         private final LongAdder rounds = new LongAdder();
         private final LongAdder failed = new LongAdder();
+        private final LongAdder millis = new LongAdder();
         private volatile String error = "";
 
         private Counter(final Traffic traffic, final double rate) {
@@ -147,10 +148,11 @@ public final class ProfileTraffic {
         }
 
         boolean mostlyFailed = false;
-        System.out.printf("%-24s %10s %8s %8s  %s%n", "traffic", "sent", "rounds", "failed", "last error");
+        System.out.printf("%-24s %10s %8s %9s %8s  %s%n", "traffic", "sent", "rounds", "ms/round", "failed", "last error");
         senders.addAll(askers);
         for (final Counter counter : senders) {
-            System.out.printf("%-24s %10d %8d %8d  %s%n", counter.traffic.name(), counter.sent.sum(), counter.rounds.sum(),
+            System.out.printf("%-24s %10d %8d %9d %8d  %s%n", counter.traffic.name(), counter.sent.sum(),
+                              counter.rounds.sum(), counter.millis.sum() / Math.max(1, counter.rounds.sum()),
                               counter.failed.sum(), counter.error);
             mostlyFailed |= counter.failed.sum() * 2 > counter.rounds.sum();
         }
@@ -196,6 +198,7 @@ public final class ProfileTraffic {
                 counter.failed.increment();
                 counter.error = String.valueOf(e).lines().findFirst().orElse("");
             }
+            counter.millis.add(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
             // A round that took longer than the period is not made up for: the rate stays a medium one
             final long rest = Math.min(started + counter.periodNanos, end) - System.nanoTime();
             if (rest > 0) {

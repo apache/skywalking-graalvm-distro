@@ -29,7 +29,7 @@ Any profile goes with any build: the published one with the jars of a project's 
 --extension-jar names the project's own jars; every class in them is its code, whatever its package.
 
 known-gaps.txt lists what the traffic cannot reach, a regular expression and the reason each; --gate fails on a name
-missing from both, and on an entry that is no longer true.
+missing from both, and on an entry whose names are all covered.
 """
 import argparse
 import collections
@@ -161,6 +161,8 @@ class Classes:
                 print(f"WARNING: {name} is not judged, name its jar with --extension-jar: {path}", file=sys.stderr)
             elif not shipped or self.pair(name) in shipped:
                 self.providers[self.pair(name)] = name
+        for pair in sorted(shipped - self.providers.keys()):
+            print(f"WARNING: no jar has the provider {pair} that {EXTENSION} names", file=sys.stderr)
 
     def pair(self, provider):
         """How application.yml and the accepted modules name it, module/provider."""
@@ -319,15 +321,17 @@ def report(zones, gaps, gate):
         if not names:
             continue
         enough, counts = zones[zone]
-        if not any(calls >= enough for calls in counts.values()):
+        if len(names) > 50 and not any(calls >= enough for calls in counts.values()):
             print(f"\n{zone}: none ran")
             continue
         print(f"\n{zone} that ran fewer than {enough} times: write a case for them, or say why not in the known gaps")
         for name in names:
             print(f"      {name} ({counts[name]})")
-    stale = [pattern.pattern for pattern, _ in gaps if pattern not in used]
+    # An entry that matches no name at all is of another build's rules or modules
+    stale = [pattern.pattern for pattern, _ in gaps if pattern not in used
+             and any(pattern.fullmatch(name) for _, names in zones.values() for name in names)]
     for pattern in stale:
-        print(f"\nknown gap that matches nothing missing, to be removed: {pattern}")
+        print(f"\nknown gap that is covered, to be removed: {pattern}")
     if gate and (stale or any(unexplained.values())):
         sys.exit(1)
 

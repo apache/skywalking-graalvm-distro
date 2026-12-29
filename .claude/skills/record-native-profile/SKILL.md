@@ -64,8 +64,8 @@ In the distro a case goes to `test/profile/cases` and its traffic into a scenari
 distro's files from a project that has it as a submodule.
 
 Read the code before you write: the rule's `filter` and `layer`, the handler's route, parameters and body, what the
-handler does with a normal request and what makes it return early. A case that only reaches the early return passes no
-gate honestly.
+handler does with a normal request and what makes it return early. A case that only reaches the early return covers
+nothing, even if the gate counts its call.
 
 Take a case from upstream before you make one up: `skywalking/oap-server/analyzer/*/src/test/resources/scripts` (rule
 samples), `skywalking/test/e2e-v2/cases` (requests and scenarios). For a rule or a receiver of the project's own, take
@@ -96,8 +96,10 @@ jar -cf <scenario>/lib/traffic.jar -C <classes> .
 
 (`$DISTRO/mvnw -f $DISTRO/test/profile/pom.xml package` makes the two directories; a recording does it too.)
 
-Then write what the scenario is for into `COVERS` of its `scenario.env`, so its own profile is checked, not only the sum.
-A new scenario needs a reason: a deployment whose settings or mix differ, not one more receiver.
+A scenario starts from the `scenario.env` of the one here that is nearest: `TRAFFIC` names the data and the queries, and
+a query answers only when data of its kind is sent too. What is off by default is turned on in `compose.yml`;
+`scenarios/everything/compose.yml` has the settings. `COVERS` says what the scenario is for, as regular expressions on
+the names the report prints (`fleet_L2_.*`), so its own profile is checked, not only the sum. A new scenario needs a reason: a deployment whose settings or mix differ, not one more receiver.
 
 Keep the weights true to production: the profile records how often each branch is taken. A normal case may repeat; an
 error, an abort or a malformed input has to stay a few percent of its kind, or the compiler lays out the code for the
@@ -126,7 +128,8 @@ Read `<scenario>-<storage>-traffic.log` in the output directory (`$DISTRO/test/p
 - **`never answered`**: a query without a success. Is it a wrong case, a limit of the storage (add its `status` to the
   case), or a bug of the native image? Ask a JVM OAP the same to tell. A native-only failure is a finding to report,
   not a line to delete. Two are expected: `getAllDatabases`, whose required `type` upstream never fills, and
-  `getProfileTaskSegments`, which needs a profiling task that ran.
+  `getProfileTaskSegments`, which needs a profiling task that ran. `nothing known for ${...}`, and `queryTrace` without
+  a `traceId`, mean that the scenario sends no data of that kind; that is fine in a scenario that is not about it.
 - **`<scenario>-<storage>-oap.log`**: `failed to run` names a MAL expression its sample does not fit. Some errors are
   meant: upstream's checker fixtures have malformed segments on purpose (`UNRECOGNIZED`, `For input string: "abc"`).
 
@@ -144,7 +147,8 @@ why it did not run, in this order, and go back to step 3:
    answers "not supported". Only then add a line to the known gaps: a regular expression and the reason. A reason like
    "no case yet" is a case to write.
 
-The known gaps are `test/profile/known-gaps.txt`; a project with other ones names its own file in `KNOWN_GAPS`.
+The known gaps are `test/profile/known-gaps.txt`; a project adds its own with
+`KNOWN_GAPS=$DISTRO/test/profile/known-gaps.txt,<own file>`.
 
 "Own classes that never ran" do not fail the gate. Go through them all the same: error handling and configuration
 classes are expected there, a class of a hot path is a case to write.
