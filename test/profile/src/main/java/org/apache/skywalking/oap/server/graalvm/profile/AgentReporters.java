@@ -68,7 +68,7 @@ final class AgentReporters implements Traffic {
         this.oap = oap;
         this.traces = traces;
         this.metrics = metrics;
-        agents = new NativeAgents(oap);
+        agents = new NativeAgents(oap, 29);
         browsers = new BrowsersAndEvents(oap);
         for (final Path file : Samples.files(skywalking.resolve("oap-server/server-receiver-plugin/aws-firehose-receiver/"
             + "src/test/resources/convertor-test-data"), "source.json")) {

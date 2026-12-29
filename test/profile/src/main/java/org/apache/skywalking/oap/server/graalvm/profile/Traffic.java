@@ -40,4 +40,10 @@ public interface Traffic {
      * @return the items sent
      */
     int send(int round) throws Exception;
+
+    /**
+     * Called once after the last round, to complete what is still open.
+     */
+    default void finish() throws Exception {
+    }
 }

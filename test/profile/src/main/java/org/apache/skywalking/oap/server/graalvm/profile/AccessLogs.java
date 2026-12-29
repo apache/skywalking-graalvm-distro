@@ -38,13 +38,16 @@ import io.envoyproxy.envoy.data.accesslog.v3.TCPAccessLogEntry;
 import io.envoyproxy.envoy.data.accesslog.v3.TLSProperties;
 import io.envoyproxy.envoy.service.accesslog.v3.AccessLogServiceGrpc;
 import io.envoyproxy.envoy.service.accesslog.v3.StreamAccessLogsMessage;
-import io.grpc.stub.StreamObserver;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.SplittableRandom;
 import org.apache.skywalking.satellite.envoy.accesslog.v3.SatelliteAccessLogServiceGrpc;
 
 /**
  * The access logs of a mesh's sidecars, with the peer metadata Istio puts in the filter state. Every call is logged
- * twice, by the caller's sidecar and by the callee's. One sidecar in ten logs TCP connections instead.
+ * twice, by the caller's sidecar and by the callee's. One sidecar in ten logs TCP connections instead. One service in ten
+ * is an ingress gateway: its callers are outside of the mesh and use HTTPS, so its logs name no downstream peer, and only
+ * its own certificate.
  */
 final class AccessLogs implements Traffic {
     private static final int SERVICES = 40;
@@ -52,11 +55,15 @@ final class AccessLogs implements Traffic {
     private static final int BATCH = 10;
     private static final int SIDECARS_PER_ROUND = 20;
 
-    private final Oap oap;
     private final SplittableRandom random = new SplittableRandom(11);
+    private final List<KeptStream<StreamAccessLogsMessage>> streams = new ArrayList<>();
+    private final KeptStream<StreamAccessLogsMessage> satellite;
 
     AccessLogs(final Oap oap) {
-        this.oap = oap;
+        for (int node = 0; node < SERVICES * PODS; node++) {
+            streams.add(new KeptStream<>(oap, 100, AccessLogServiceGrpc.newStub(oap.channel)::streamAccessLogs));
+        }
+        satellite = new KeptStream<>(oap, 100, SatelliteAccessLogServiceGrpc.newStub(oap.channel)::streamAccessLogs);
     }
 
     @Override
@@ -74,31 +81,39 @@ final class AccessLogs implements Traffic {
         for (int i = 0; i < SIDECARS_PER_ROUND; i++) {
             final int self = (round * SIDECARS_PER_ROUND + i) % (SERVICES * PODS);
             final StreamAccessLogsMessage.Builder message = StreamAccessLogsMessage.newBuilder();
-            final boolean tcp = self % 10 == 9;
-            message.setIdentifier(StreamAccessLogsMessage.Identifier.newBuilder()
-                .setLogName(tcp ? "tcp_envoy_accesslog" : "http_envoy_accesslog")
-                .setNode(Node.newBuilder().setId("sidecar~" + ip(self) + "~" + pod(self) + ".mesh~mesh.svc.cluster.local")
-                             .setCluster(service(self) + ".mesh").setMetadata(metadata(self))));
+            final boolean gateway = self / PODS % 10 == 4;
+            final boolean tcp = self % 10 == 9 && (!gateway || self < 10);
+            // One sidecar in twenty logs through a Satellite, which has one stream for all and names the node in each message
+            final boolean throughSatellite = self % 20 == 1;
+            final KeptStream<StreamAccessLogsMessage> stream = throughSatellite ? satellite : streams.get(self);
+            if (stream.isNew() || throughSatellite) {
+                message.setIdentifier(StreamAccessLogsMessage.Identifier.newBuilder()
+                    .setLogName(tcp ? "tcp_envoy_accesslog" : "http_envoy_accesslog")
+                    .setNode(Node.newBuilder().setId((gateway ? "router~" : "sidecar~") + ip(self) + "~" + pod(self)
+                                                         + ".mesh~mesh.svc.cluster.local")
+                                 .setCluster(service(self) + ".mesh").setMetadata(metadata(self))));
+            }
             for (int entry = 0; entry < BATCH; entry++) {
                 final int other = (self + 1 + random.nextInt(3) * PODS * 5 + PODS) % (SERVICES * PODS);
-                final boolean client = entry % 2 == 0;
+                final boolean client = gateway || entry % 2 == 0;
                 if (tcp) {
                     message.getTcpLogsBuilder().addLogEntry(
-                        TCPAccessLogEntry.newBuilder().setCommonProperties(common(self, other, client, false, 5_000_000))
+                        TCPAccessLogEntry.newBuilder().setCommonProperties(common(self, other, client, gateway, false, 5_000_000))
                             .setConnectionProperties(ConnectionProperties.newBuilder()
                                 .setReceivedBytes(random.nextInt(8192)).setSentBytes(random.nextInt(8192))));
                 } else {
-                    message.getHttpLogsBuilder().addLogEntry(http(self, other, client));
+                    message.getHttpLogsBuilder().addLogEntry(http(self, other, client, gateway));
                 }
             }
-            // One sidecar in twenty logs through a Satellite
-            final StreamObserver<StreamAccessLogsMessage> stream = self % 20 == 1
-                ? SatelliteAccessLogServiceGrpc.newStub(oap.channel).streamAccessLogs(oap.ignore())
-                : AccessLogServiceGrpc.newStub(oap.channel).streamAccessLogs(oap.ignore());
-            stream.onNext(message.build());
-            stream.onCompleted();
+            stream.send(message.build());
         }
         return SIDECARS_PER_ROUND * BATCH;
+    }
+
+    @Override
+    public void finish() {
+        streams.forEach(KeptStream::finish);
+        satellite.finish();
     }
 
     private static String service(final int pod) {
@@ -124,8 +139,8 @@ final class AccessLogs implements Traffic {
                 .putFields("service.istio.io/canonical-revision", MetricSamples.string("v1"))).build()).build();
     }
 
-    private AccessLogCommon common(final int self, final int other, final boolean client, final boolean refused,
-                                   final long nanos) {
+    private AccessLogCommon common(final int self, final int other, final boolean client, final boolean gateway,
+                                   final boolean refused, final long nanos) {
         final int callee = client ? other : self;
         final long start = System.currentTimeMillis() - nanos / 1_000_000;
         final AccessLogCommon.Builder common = AccessLogCommon.newBuilder().setSampleRate(1.0)
@@ -142,22 +157,26 @@ final class AccessLogs implements Traffic {
         if (refused) {
             common.setResponseFlags(ResponseFlags.newBuilder().setUpstreamConnectionFailure(true));
         }
-        if (!client) {
+        if (gateway) {
+            common.setTlsProperties(TLSProperties.newBuilder().setTlsVersion(TLSProperties.TLSVersion.TLSv1_3)
+                .setLocalCertificateProperties(TLSProperties.CertificateProperties.newBuilder()
+                    .setSubject("CN=shop.example.com")));
+        } else if (!client) {
             common.setTlsProperties(TLSProperties.newBuilder().setTlsVersion(TLSProperties.TLSVersion.TLSv1_3)
                 .setLocalCertificateProperties(certificate(self)).setPeerCertificateProperties(certificate(other)));
         }
         return common.build();
     }
 
-    private HTTPAccessLogEntry http(final int self, final int other, final boolean client) {
+    private HTTPAccessLogEntry http(final int self, final int other, final boolean client, final boolean gateway) {
         final int percent = random.nextInt(100);
         final int code = percent == 0 ? 503 : percent == 1 ? 500 : percent < 4 ? 404 : 200;
         final long nanos = (5 + random.nextInt(random.nextInt(20) == 0 ? 2000 : 100)) * 1_000_000L;
         final int endpoint = random.nextInt(5);
-        return HTTPAccessLogEntry.newBuilder().setCommonProperties(common(self, other, client, code == 503, nanos))
+        return HTTPAccessLogEntry.newBuilder().setCommonProperties(common(self, other, client, gateway, code == 503, nanos))
             .setProtocolVersion(HTTPAccessLogEntry.HTTPVersion.HTTP11)
             .setRequest(HTTPRequestProperties.newBuilder()
-                .setRequestMethod(endpoint == 0 ? RequestMethod.POST : RequestMethod.GET).setScheme("http")
+                .setRequestMethod(endpoint == 0 ? RequestMethod.POST : RequestMethod.GET).setScheme(gateway ? "https" : "http")
                 .setAuthority(service(client ? other : self) + ".mesh:8080").setPath("/api/v1/op" + endpoint + "?id=" + percent)
                 .setUserAgent("okhttp/4.12.0").setRequestId(Long.toHexString(random.nextLong()))
                 .setRequestHeadersBytes(620).setRequestBodyBytes(endpoint * 100))

@@ -23,6 +23,7 @@ x-node: &node
     - SKYWALKING_COLLECTOR_UID=$$(cat /kubernetes/$$HOSTNAME.uid); export SKYWALKING_COLLECTOR_UID; exec ./oap-server -Dlog4j2.configurationFile=config/log4j2.xml $$JAVA_OPTS
   volumes:
     - kubernetes:/kubernetes
+    - ${SCENARIO_DIR}/trace-sampling-policy-settings.yml:/skywalking/config/trace-sampling-policy-settings.yml:ro
   depends_on:
     pods:
       condition: service_completed_successfully
@@ -68,6 +69,9 @@ services:
       SW_OTEL_TRACE_STORAGE: zipkin
       SW_RECEIVER_ZIPKIN: default
       SW_QUERY_ZIPKIN: default
+      # The traffic finds the ids of these traces through it
+      SW_TRACEQL: default
+      SW_TRACEQL_ENABLE_DATASOURCE_ZIPKIN: "true"
 
   oap2:
     <<: *node

@@ -58,9 +58,9 @@ final class KubernetesAccessLogs implements Traffic {
     private static final int SERVICES = 10;
     private static final int CALLS = 20;
     /**
-     * The status of the few calls in fifty that are not a 200.
+     * One call in fifty each has another status than 200, for the OAL metrics that count one kind.
      */
-    private static final int[] OTHER_STATUS = {500, 101, 302, 302, 404, 404};
+    private static final int[] OTHER_STATUS = {500, 101, 302, 404};
 
     private final Oap oap;
     private final SplittableRandom random = new SplittableRandom(17);
@@ -85,7 +85,8 @@ final class KubernetesAccessLogs implements Traffic {
         final StreamObserver<EBPFAccessLogMessage> stream =
             EBPFAccessLogServiceGrpc.newStub(oap.channel).collect(oap.ignore());
         for (int i = 0; i < CALLS; i++) {
-            final int kind = random.nextInt(50);
+            // Each kind from the client's side and from the server's: these take turns
+            final int kind = (round * CALLS + i) / 2 % 50;
             final int status = kind < OTHER_STATUS.length ? OTHER_STATUS[kind] : 200;
             final int client = random.nextInt(SERVICES);
             final int server = (client + 1 + random.nextInt(3)) % SERVICES;

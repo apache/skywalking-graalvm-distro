@@ -215,7 +215,7 @@ public final class ProfileTraffic {
         for (int round = 0; ; round++) {
             final long started = System.nanoTime();
             if (started > end) {
-                return;
+                break;
             }
             counter.rounds.increment();
             try {
@@ -234,6 +234,12 @@ public final class ProfileTraffic {
                     return;
                 }
             }
+        }
+        try {
+            counter.traffic.finish();
+        } catch (Exception e) {
+            counter.failed.increment();
+            counter.error = String.valueOf(e);
         }
     }
 }

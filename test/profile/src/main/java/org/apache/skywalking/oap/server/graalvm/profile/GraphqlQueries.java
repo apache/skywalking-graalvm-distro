@@ -45,6 +45,12 @@ final class GraphqlQueries implements Queries {
      * Upstream never fills the {@code type} of a database, which the schema requires.
      */
     private static final Set<String> NEVER_ANSWER = Set.of("getAllDatabases");
+    /**
+     * What an alarm is searched by, each now and then, as the storage puts the condition together from what there is.
+     */
+    private static final Map<String, Object> ALARM_FILTERS = Map.of(
+        "tags", List.of(Map.of("key", "level", "value", "WARNING")), "ruleNames", List.of("service_resp_time_rule"),
+        "layer", "GENERAL", "keyword", "Response");
     private static final String INTROSPECTION = "{__schema {queryType {name} types {name kind enumValues {name} "
         + "fields(includeDeprecated: true) {name args {name type {...T}} type {...T}} inputFields {name type {...T}}}}} "
         + "fragment T on __Type {kind name ofType {kind name ofType {kind name ofType {kind name ofType {kind name "
@@ -191,6 +197,9 @@ final class GraphqlQueries implements Queries {
      */
     private Object value(final String name, final JsonObject type, final Names.Entity entity, final String query) {
         final boolean required = "NON_NULL".equals(type.get("kind").getAsString());
+        if (List.of("getAlarm", "queryAlarms").contains(query) && ALARM_FILTERS.containsKey(name)) {
+            return ThreadLocalRandom.current().nextInt(3) == 0 ? ALARM_FILTERS.get(name) : null;
+        }
         final JsonObject bare = required ? type.getAsJsonObject("ofType") : type;
         if ("LIST".equals(bare.get("kind").getAsString())) {
             final Object element = required ? value(name, required(bare.getAsJsonObject("ofType")), entity, query) : null;
@@ -266,6 +275,10 @@ final class GraphqlQueries implements Queries {
             case "layer":
                 return required || query.startsWith("list") ? entity.layer : null;
             case "serviceInstanceId":
+                if ("getProcessTopology".equals(query)) {
+                    return MetricSamples.meterInstanceId();
+                }
+                // Falls through: any instance will do for the others
             case "instanceId":
             case "instanceIds":
                 return required && !entity.instanceId.isEmpty() ? entity.instanceId : required ? entity.serviceId + "_aQ==" : null;

@@ -45,9 +45,9 @@ import org.apache.skywalking.apm.network.logging.v3.TraceContext;
 /**
  * The log samples of upstream's LAL tests, and those under {@code cases/lal} for the rules upstream has no sample of,
  * in the same format: {@code <file>.data.yaml} has those of the rules in {@code lal/<file>.yaml}, by the rule's name. They
- * are sent as far as the image has the rule, with the layer it was compiled with. A sample with {@code source-attributes} is of a rule over OTLP logs and goes through that
- * receiver, the others through the log report service. Samples with an {@code extra-log} are access logs, which
- * {@link AccessLogs} sends.
+ * are sent as far as the image has the rule, with the layer it was compiled with. A sample with {@code source-attributes}
+ * is of a rule over OTLP logs and goes through that receiver, the others through the log report service. Samples with an
+ * {@code extra-log} are access logs, which {@link AccessLogs} sends.
  */
 final class LogSamples implements Traffic {
     private static final int ENTITIES = 5;

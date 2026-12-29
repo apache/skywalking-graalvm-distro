@@ -47,8 +47,9 @@ requests:
     params: {startTime: '${startMinute}', endTime: '${endMinute}', step: MINUTE, clientService: '${service}', serverService: '${service}', clientServiceLayer: GENERAL, serverServiceLayer: GENERAL}
   - path: /debugging/query/topology/getEndpointDependencies
     params: {startTime: '${startMinute}', endTime: '${endMinute}', step: MINUTE, service: '${service}', serviceLayer: GENERAL, endpoint: '${endpoint}'}
+  # Only the instances of the network profiling sample have processes that call each other
   - path: /debugging/query/topology/getProcessTopology
-    params: {startTime: '${startMinute}', endTime: '${endMinute}', step: MINUTE, service: '${service}', serviceLayer: GENERAL, instance: '${instance}'}
+    params: {startTime: '${startMinute}', endTime: '${endMinute}', step: MINUTE, service: 'agent::meter-0', serviceLayer: GENERAL, instance: 'instance-0'}
   - path: /debugging/query/log/queryLogs
     params: {service: '${service}', serviceLayer: GENERAL, startTime: '${startMinute}', endTime: '${endMinute}', step: MINUTE, queryOrder: DES, pageNum: 1, pageSize: 15}
   - path: /inspect/metrics

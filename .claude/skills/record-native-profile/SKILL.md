@@ -92,9 +92,9 @@ its test samples, or what its agents really send, without names, addresses or ke
 | MAL expression | `cases/mal/<file>.data.yaml` | `script` (the rule file, as `otel-rules/vm.yaml`) and `input`: metric, labels, value. It replaces upstream's sample of that file, so copy what that one covers |
 | TAL rule, a virtual service | `cases/otlp/<name>.json` | a trace as OTLP JSON |
 | native trace rule | `NativeAgents` in the distro, or a fixture upstream | |
-| a query API over HTTP | `cases/queries/<api>.yaml`, and `<api>` in `TRAFFIC` | one request per handler method: `port`, `path`, `params` or `body`, `status`; variables as in `Names` |
+| a query API over HTTP | `cases/queries/<api>.yaml`, and `<api>` in `TRAFFIC` | one request per handler method: `port`, `path`, `params` or `body`, `status`; variables as in `HttpQueries` |
 | a GraphQL query | nothing | it is read from the schema; a new argument name may need a line in `GraphqlQueries` |
-| a receiver, a gRPC service | a `Traffic` class, and its name in `TRAFFIC` | every handler method, bodies like the senders', values that grow; asynchronous calls with `oap.ignore()`, which counts failures |
+| a receiver, a gRPC service | a `Traffic` class, and its name in `TRAFFIC` | every handler method, bodies like the senders', values that grow; asynchronous calls with `oap.ignore()`, which counts failures; a `KeptStream` where senders keep their stream open |
 | an OAL metric whose dispatcher ran | the traffic that has the source | the value the metric's `filter` asks for: a status code, a protocol, a pool type |
 | a DAO method (`queries <storage>`) | the query that reaches it | find its callers; the arguments decide which method a service takes |
 | a worker, a bulk writer | its stream's data | a kind of record or metric nothing sends |
@@ -199,11 +199,23 @@ classes are expected there, a class of a hot path is a case to write.
 
 **Then measure it on a load that was not recorded.** The gate says that everything ran once; only another load says whether
 that was the code a real one runs. Take one the scenarios do not have, in this order: a copy of the project's real traffic or
-its load test, its e2e cases, some of upstream's (`skywalking/test/e2e-v2/cases`). Run it against the *instrumented* image,
-stop that with `docker stop --timeout 300`, copy `default.iprof` out of its working directory, and ask:
+its load test, its e2e cases, some of the distro's (`$DISTRO/test/e2e/cases`: a real agent, a storage, alarms, meters).
+
+- **E2e cases**: a directory `<dir>/other-load` with an `e2e-cases.txt`, on each line the path of a case from there and the
+  reason. Its compose file has to say `image: "${OAP_IMAGE:-...}"`, as those in the distro do, except the few that run in a
+  Kubernetes cluster (`kind` in their `e2e.yaml`): leave these out. A case that names its image runs that one, and fails as
+  `no container of ... ran`. Then record them, with the finished profile as the base, so that the gate at the end counts it:
+
+  ```bash
+  make -C $DISTRO record-profile SCENARIOS=<dir>/other-load OUT_DIR=<dir>/other-load/out BASE_PROFILE=<recorded>[,<base>]
+  ```
+
+  The load's profile is `<dir>/other-load/out/oap.iprof`.
+- **Any other load**: run it against the *instrumented* image, stop that with `docker stop --timeout 300`, and copy
+  `default.iprof` out of its working directory.
 
 ```bash
-make -C $DISTRO profile-coverage PGO_PROFILE=<recorded>[,<base>] OTHER_LOAD=<file> [EXTENSION_JARS=...] [LIBS=...]
+make -C $DISTRO profile-coverage PGO_PROFILE=<recorded>[,<base>] OTHER_LOAD=<load's profile> [EXTENSION_JARS=...] [LIBS=...]
 ```
 
 It prints the share of that load's calls whose methods the profile knows, and the most called ones it does not. **Below

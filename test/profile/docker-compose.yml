@@ -83,15 +83,16 @@ services:
     image: "${JRE_IMAGE:-eclipse-temurin:25-jre}"
     cpus: 4
     mem_limit: 4g
-    command: ["java", "-Xmx2g", "-cp", "/profile/target/classes:/profile/target/lib/*:/profile/target/scenario/lib/*", "org.apache.skywalking.oap.server.graalvm.profile.ProfileTraffic"]
+    command: ["java", "-Xmx2g", "-cp", "/profile/target/classes:/profile/target/lib/*:/recording/${RUN}/lib/*", "org.apache.skywalking.oap.server.graalvm.profile.ProfileTraffic"]
     volumes:
       - .:/profile:ro
+      - "${RECORDING}:/recording:ro"
       - ../../skywalking:/skywalking:ro
     environment:
       OAP_HOST: oap
       SKYWALKING: /skywalking
-      RULES: /profile/target/rules
-      CASES: /profile/target/scenario/cases
+      RULES: /recording/rules
+      CASES: "/recording/${RUN}/cases"
       TRAFFIC: "${TRAFFIC:-}"
       DURATION: "${DURATION:-300}"
       ALL_ANSWER: "${ALL_ANSWER:-false}"

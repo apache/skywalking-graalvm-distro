@@ -21,7 +21,9 @@ package org.apache.skywalking.oap.server.graalvm.profile;
 import com.google.gson.JsonObject;
 import io.grpc.stub.StreamObserver;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.Base64;
+import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import org.apache.skywalking.apm.network.language.agent.v3.SegmentObject;
@@ -41,24 +43,32 @@ import org.apache.skywalking.apm.network.pprof.v10.PprofProfilingStatus;
 import org.apache.skywalking.apm.network.pprof.v10.PprofTaskGrpc;
 
 /**
- * Trace profiling tasks a person creates, with the segment and the snapshots the agent sends for each, and a round later
- * what the UI shows of it. Now and then a task of async-profiler and one of pprof too, whose agents only report that they
+ * Trace profiling tasks a person creates, with the segment and the snapshots the agent sends for each, and some rounds
+ * later what the UI shows of it. Now and then a task of async-profiler and one of pprof too, whose agents only report that they
  * could not run it: the files of a real agent come with the e2e cases, on one of the storages.
  */
 final class ProfilingTasks implements Traffic {
     private static final int SNAPSHOTS = 20;
     private static final int DUMP_PERIOD = 10;
+    /**
+     * Rounds until a task is shown: Elasticsearch finds a record 30 seconds after it was written.
+     */
+    private static final int STORED_AFTER = 3;
+
+    private static final class Task {
+        private String id;
+        private SegmentObject segment;
+    }
 
     private final Oap oap;
     private final NativeAgents agents;
-    private String traceTask;
-    private SegmentObject profiled;
+    private final Deque<Task> toShow = new ArrayDeque<>();
     private String asyncProfilerTask;
     private String pprofTask;
 
     ProfilingTasks(final Oap oap) {
         this.oap = oap;
-        agents = new NativeAgents(oap);
+        agents = new NativeAgents(oap, 19);
     }
 
     @Override
@@ -66,9 +76,6 @@ final class ProfilingTasks implements Traffic {
         return "profiling-tasks";
     }
 
-    /**
-     * What one round wrote is stored by the next.
-     */
     @Override
     public long periodMillis() {
         return 15_000;
@@ -76,13 +83,10 @@ final class ProfilingTasks implements Traffic {
 
     @Override
     public int send(final int round) throws Exception {
-        if (traceTask != null) {
-            show();
-        }
         // A service has one task at a time, and one lasts a minute
         final int instance = round * NativeAgents.INSTANCES % (NativeAgents.SERVICES * NativeAgents.INSTANCES);
         final String serviceId = id(NativeAgents.service(instance)) + ".1";
-        trace(round, instance, serviceId);
+        toShow.add(trace(instance, serviceId));
         if (round % 10 == 0) {
             final Map<String, Object> of = Map.of("s", serviceId, "i", serviceId + "_" + id(NativeAgents.instance(instance)));
             asyncProfilerTask = created("mutation($s: ID!, $i: String!) {r: createAsyncProfilerTask(asyncProfilerTaskCreationRequest: "
@@ -92,10 +96,13 @@ final class ProfilingTasks implements Traffic {
         } else if (round % 10 == 1) {
             failed(instance - NativeAgents.INSTANCES);
         }
+        if (toShow.size() > STORED_AFTER) {
+            show(toShow.remove());
+        }
         return 1;
     }
 
-    private static String id(final String name) {
+    static String id(final String name) {
         return Base64.getEncoder().encodeToString(name.getBytes(StandardCharsets.UTF_8));
     }
 
@@ -103,21 +110,23 @@ final class ProfilingTasks implements Traffic {
         return Oap.text(oap.graphql(mutation, variables).getAsJsonObject("r"), "id");
     }
 
-    private void trace(final int round, final int instance, final String serviceId) throws Exception {
+    private Task trace(final int instance, final String serviceId) throws Exception {
         final List<SegmentObject> trace = agents.trace(instance);
         final StreamObserver<SegmentObject> segments =
             TraceSegmentReportServiceGrpc.newStub(oap.channel).collect(oap.ignore());
         trace.forEach(segments::onNext);
         segments.onCompleted();
 
-        profiled = trace.get(0);
-        traceTask = created("mutation($s: ID!, $e: String!) {r: createProfileTask(creationRequest: {serviceId: $s, "
+        final Task task = new Task();
+        final SegmentObject profiled = trace.get(0);
+        task.segment = profiled;
+        task.id = created("mutation($s: ID!, $e: String!) {r: createProfileTask(creationRequest: {serviceId: $s, "
             + "endpointName: $e, duration: 1, minDurationThreshold: 0, dumpPeriod: " + DUMP_PERIOD + ", maxSamplingCount: 5}) "
             + "{errorReason id}}", Map.of("s", serviceId, "e", entry(profiled).getOperationName()));
         final StreamObserver<ThreadSnapshot> snapshots =
             ProfileTaskGrpc.newStub(oap.channel).collectSnapshot(oap.ignore());
         for (int i = 0; i < SNAPSHOTS; i++) {
-            snapshots.onNext(ThreadSnapshot.newBuilder().setTaskId(traceTask).setTraceSegmentId(profiled.getTraceSegmentId())
+            snapshots.onNext(ThreadSnapshot.newBuilder().setTaskId(task.id).setTraceSegmentId(profiled.getTraceSegmentId())
                 .setTime(entry(profiled).getStartTime() + i * DUMP_PERIOD).setSequence(i)
                 .setStack(ThreadStack.newBuilder().addCodeSignatures("java.lang.Thread.run:1583")
                     .addCodeSignatures("com.example.api.ItemController.get:42")
@@ -125,25 +134,26 @@ final class ProfilingTasks implements Traffic {
         }
         snapshots.onCompleted();
         ProfileTaskGrpc.newStub(oap.channel).reportTaskFinish(ProfileTaskFinishReport.newBuilder()
-            .setService(profiled.getService()).setServiceInstance(profiled.getServiceInstance()).setTaskId(traceTask).build(),
+            .setService(profiled.getService()).setServiceInstance(profiled.getServiceInstance()).setTaskId(task.id).build(),
             oap.ignore());
+        return task;
     }
 
     private static SpanObject entry(final SegmentObject segment) {
         return segment.getSpans(segment.getSpansCount() - 1);
     }
 
-    private void show() throws Exception {
+    private void show(final Task task) throws Exception {
         final JsonObject segments = oap.graphql("query($t: ID!) {r: getProfileTaskSegments(taskID: $t) {traceId instanceId "
             + "endpointNames duration start spans {spanId segmentId endpointName startTime endTime profiled}}}",
-            Map.of("t", traceTask));
+            Map.of("t", task.id));
         if (segments.getAsJsonArray("r").isEmpty()) {
-            throw new IllegalStateException("task " + traceTask + " has no segment");
+            throw new IllegalStateException("task " + task.id + " has no segment");
         }
-        final long start = entry(profiled).getStartTime();
+        final long start = entry(task.segment).getStartTime();
         oap.graphql("query($i: String!, $s: Long!, $e: Long!) {r: getSegmentsProfileAnalyze(queries: [{segmentId: $i, "
             + "timeRange: {start: $s, end: $e}}]) {tip trees {elements {id parentId codeSignature duration count}}}}",
-            Map.of("i", profiled.getTraceSegmentId(), "s", start, "e", start + SNAPSHOTS * DUMP_PERIOD));
+            Map.of("i", task.segment.getTraceSegmentId(), "s", start, "e", start + SNAPSHOTS * DUMP_PERIOD));
     }
 
     private void failed(final int instance) {

@@ -35,7 +35,8 @@
 #   OAP_IMAGE       the image to run (default skywalking-oap-native:instrumented)
 #   OUT_DIR         where the result goes (default target/profile here, target/check for a check)
 #   OAP_CPUSET, STORAGE_CPUSET, LOAD_CPUSET
-#                   CPUs of each part (docker's --cpuset-cpus; default all). Give each its own physical cores
+#                   CPUs of each part (docker's --cpuset-cpus; default all). Give each its own physical cores. Not of e2e
+#                   cases, whose compose files say it themselves
 #   EXTENSION_JARS, KNOWN_GAPS, BASE_PROFILE, LIBS
 #                   for the coverage of the result, separated by commas: jars of your own code, known-gaps files instead of
 #                   known-gaps.txt here, profiles this one will be used together with, and the directory of the image's
@@ -43,7 +44,8 @@
 #
 # Relative paths start where the script is called. Writes to OUT_DIR: oap.iprof (what --pgo takes), oap.iprof.zst and
 # oap.iprof.properties (what registry.sh publishes, so only when everything passed), coverage.txt, and
-# <scenario>-<storage>.iprof with the logs of its run.
+# <scenario>-<storage>.iprof with the logs of its run. What the traffic reads and what e2e cases write goes into a new
+# directory below target/ here, named like the recording.
 set -euo pipefail
 
 CALLED_FROM=$PWD
@@ -54,9 +56,10 @@ ONLY_STORAGES=${STORAGES:-}
 ONLY_DURATION=${DURATION:-}
 export OAP_IMAGE=${OAP_IMAGE:-skywalking-oap-native:instrumented}
 timestamp=$(date -u +%Y%m%dT%H%M%SZ)
-# A name of this run alone, never the environment's: whatever has it is stopped, read and removed below
+# A name of this run alone, never the environment's or a scenario's: whatever has it is stopped, read and removed below
 COMPOSE_PROJECT_NAME=native-profile-$(tr '[:upper:]' '[:lower:]' <<<"$timestamp")-$$
 export COMPOSE_PROJECT_NAME
+readonly COMPOSE_PROJECT_NAME
 export OAP_CPUSET=${OAP_CPUSET:-} STORAGE_CPUSET=${STORAGE_CPUSET:-} LOAD_CPUSET=${LOAD_CPUSET:-}
 # The images the e2e tests pin
 commits=$(grep -E '^SW_(BANYANDB|AI_SESSIONIZER)_COMMIT=[0-9a-f]+$' "$ROOT/test/e2e/script/env")
@@ -92,6 +95,7 @@ find_paths() {
 [ "$MODE" = record ] || [ "$MODE" = check ] || fail "unknown mode $MODE: record (the default) or check"
 OUT=${OUT_DIR:-$PWD/target/$([ "$MODE" = record ] && echo profile || echo check)}
 [[ $OUT = /* ]] || OUT=$CALLED_FROM/$OUT
+readonly OUT
 # The runs of a scenario, a line each: <scenario>-<storage>, or <scenario>-<case> of e2e cases
 runs_of() (
     if [ -f "$1/e2e-cases.txt" ]; then
@@ -127,6 +131,7 @@ for scenario in "${scenarios[@]}"; do
 done
 [ ${#DIRS[@]} -gt 0 ] || fail "SCENARIOS names none"
 runs=$(for dir in "${DIRS[@]}"; do runs_of "$dir"; done)
+[ -n "$runs" ] || fail "nothing to run in ${SCENARIOS:-}"
 twice=$(sort <<<"$runs" | uniq -d | tr '\n' ' ')
 [ -z "$twice" ] || fail "two runs would have the same name, and one's profile replace the other's: $twice"
 COVERAGE=(./coverage.py)
@@ -148,23 +153,30 @@ LABELS=$(docker image inspect --format '{{range $k, $v := .Config.Labels}}{{prin
     sed -n "s/^${LABEL//./\\.}\.\([a-z]*\) = \(.*\)/\1=\2/p")
 
 COMPOSE_FILES=(-f docker-compose.yml)
-E2E=(e2e --work-dir "$OUT/e2e" --log-dir "$OUT/e2e/logs")
+E2E=()
 E2E_CASE=
 
 # With every profile: `down` leaves the containers of one that is not named running
 clean() {
-    docker compose "${COMPOSE_FILES[@]}" --profile '*' down --volumes --remove-orphans --rmi local >/dev/null 2>&1 || true
+    local attempt
+    # Again when it fails: a signal to all processes at once, as when a service is stopped, may end this one too
+    for attempt in 1 2 3; do
+        docker compose "${COMPOSE_FILES[@]}" --profile '*' down --volumes --remove-orphans --rmi local >/dev/null 2>&1 && break
+        sleep 1
+    done
     docker rm --force "$COMPOSE_PROJECT_NAME-rules" >/dev/null 2>&1 || true
     [ ! -f "$E2E_CASE" ] || (cd "$ROOT" && "${E2E[@]}" cleanup -c "$E2E_CASE") >/dev/null 2>&1 || true
     rm -f "$E2E_CASE"
 }
-trap clean EXIT
+trap 'trap "" INT TERM HUP; clean' EXIT
 
 # The rule files the image was compiled with, a rules overlay included: the traffic is made for these
-rm -rf target/rules
-mkdir -p target "$OUT"
+mkdir -p "$OUT" target
+export RECORDING=$PWD/target/$COMPOSE_PROJECT_NAME RUN=
+readonly RECORDING
+mkdir "$RECORDING"
 docker create --name "$COMPOSE_PROJECT_NAME-rules" "$OAP_IMAGE" >/dev/null
-docker cp --quiet "$COMPOSE_PROJECT_NAME-rules:$WORKDIR/compiled-rules" target/rules ||
+docker cp --quiet "$COMPOSE_PROJECT_NAME-rules:$WORKDIR/compiled-rules" "$RECORDING/rules" ||
     fail "$OAP_IMAGE has no compiled-rules in its working directory"
 docker rm "$COMPOSE_PROJECT_NAME-rules" >/dev/null
 
@@ -176,7 +188,7 @@ if [ "$MODE" = record ]; then
             echo "WARNING: $OAP_IMAGE has no label $LABEL.$key, so the profile will not say it" >&2
     done
     [ -n "${LIBS:-}" ] ||
-        cmp -s target/rules/BUILD-INFO "$ROOT/build-tools/precompiler/target/rule-overlay/compiled-rules/BUILD-INFO" ||
+        cmp -s "$RECORDING/rules/BUILD-INFO" "$ROOT/build-tools/precompiler/target/rule-overlay/compiled-rules/BUILD-INFO" ||
         fail "the last build here compiled other rules than $OAP_IMAGE carries: name the directory of its jars in LIBS"
     # What the end of the recording needs can be read
     "${COVERAGE[@]}" ${BASES[@]+"${BASES[@]}"} >/dev/null ||
@@ -212,11 +224,11 @@ load() {
     local run oaps started=$SECONDS
     run=$(basename "$SCENARIO_DIR")-$STORAGE
     log "$run: $DURATION s of $(tr -s ' \n' '  ' <<<"$TRAFFIC")"
-    rm -rf target/scenario
-    mkdir -p target/scenario/lib
-    cp -R cases target/scenario/cases
-    [ ! -d "$SCENARIO_DIR/cases" ] || cp -R "$SCENARIO_DIR/cases/." target/scenario/cases/
-    [ ! -d "$SCENARIO_DIR/lib" ] || cp -R "$SCENARIO_DIR/lib/." target/scenario/lib/
+    export RUN=$run
+    mkdir -p "$RECORDING/$run/lib"
+    cp -R cases "$RECORDING/$run/cases"
+    [ ! -d "$SCENARIO_DIR/cases" ] || cp -R "$SCENARIO_DIR/cases/." "$RECORDING/$run/cases/"
+    [ ! -d "$SCENARIO_DIR/lib" ] || cp -R "$SCENARIO_DIR/lib/." "$RECORDING/$run/lib/"
     COMPOSE_FILES=(-f docker-compose.yml)
     [ ! -f "$SCENARIO_DIR/compose.yml" ] || COMPOSE_FILES+=(-f "$SCENARIO_DIR/compose.yml")
     local compose=(docker compose "${COMPOSE_FILES[@]}" --profile "$STORAGE" --profile traffic)
@@ -242,8 +254,8 @@ e2e_cases() {
         run=$(basename "$dir")-$(basename "$case")
         started=$SECONDS
         log "$run: $reason"
-        rm -rf "$OUT/e2e"
-        mkdir -p "$OUT/e2e"
+        mkdir "$RECORDING/$run"
+        E2E=(e2e --work-dir "$RECORDING/$run" --log-dir "$RECORDING/$run/logs")
         # Next to the original, as its paths are relative to it
         E2E_CASE=$dir/$case/.e2e-record.yaml
         yq '.cleanup.on = "never"' "$dir/$case/e2e.yaml" >"$E2E_CASE"
@@ -253,15 +265,24 @@ e2e_cases() {
             FAILED="$FAILED $run"
         fi
         oaps=$(docker ps --quiet --filter "label=com.docker.compose.project=$GITHUB_RUN_ID" --filter "ancestor=$OAP_IMAGE")
-        collect "$run" "$OUT/$run-e2e.log" $oaps
+        if [ -n "$oaps" ]; then
+            collect "$run" "$OUT/$run-e2e.log" $oaps
+        else
+            log "$run: no container of $OAP_IMAGE ran: the case did not start it, or its compose file does not take the image from OAP_IMAGE; see $OUT/$run-e2e.log"
+            [[ $FAILED = *" $run" ]] || FAILED="$FAILED $run"
+        fi
         clean
         log "$run: done in $((SECONDS - started)) s"
     done 3<"$dir/e2e-cases.txt"
 }
 
-# What an earlier recording left, all before the first run: none removes what another one wrote
-rm -f "$OUT"/oap.iprof* "$OUT/coverage.txt"
-while read -r run; do rm -f "$OUT/$run"[-.]*; done <<<"$runs"
+# What an earlier recording left, all before the first run: none removes what another one wrote. Only the files this
+# script writes, as the directory is the caller's
+rm -f "$OUT/oap.iprof" "$OUT/oap.iprof.zst" "$OUT/oap.iprof.properties" "$OUT/coverage.txt"
+while read -r run; do
+    # With a number each, when a run has more than one OAP
+    rm -f "$OUT/$run"{,-[0-9],-[0-9][0-9]}{.iprof,-oap.log} "$OUT/$run"{-traffic,-e2e}.log
+done <<<"$runs"
 PROFILES=()
 FAILED=
 RUNS=
@@ -297,6 +318,7 @@ if [ "$MODE" = check ]; then
     log "$OAP_IMAGE answered in$RUNS: the logs are in $OUT"
     exit 0
 fi
+[ ${#PROFILES[@]} -gt 0 ] || fail "no run wrote a profile, failed in:$FAILED; see the logs in $OUT"
 if [ ${#PROFILES[@]} -gt 1 ]; then
     "$GRAAL/bin/native-image-utils" merge-pgo-profiles "${PROFILES[@]/#/--input-file=}" "--output-file=$OUT/oap.iprof"
 else

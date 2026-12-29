@@ -72,11 +72,19 @@ final class NativeAgents implements Traffic {
     private static final String[] RESOURCES = {"carts", "orders", "users", "items", "prices", "stocks", "search", "pay"};
 
     private final Oap oap;
-    private final SplittableRandom random = new SplittableRandom(7);
+    private final SplittableRandom random;
     private final List<SegmentObject> branches = CheckerSegments.all();
 
     NativeAgents(final Oap oap) {
+        this(oap, 7);
+    }
+
+    /**
+     * The seed is for each user its own: with the same one, two would send the same trace ids.
+     */
+    NativeAgents(final Oap oap, final long seed) {
         this.oap = oap;
+        random = new SplittableRandom(seed);
     }
 
     @Override
@@ -136,6 +144,7 @@ final class NativeAgents implements Traffic {
         final boolean error = random.nextInt(50) == 0;
         final int called = random.nextInt(RESOURCES.length);
         final int entered = random.nextInt(RESOURCES.length);
+        final boolean cacheWrite = random.nextInt(4) == 0;
 
         final SegmentObject first = segment(traceId, ".a", caller)
             .addSpans(span(3, 0, start + 12, millis - 14, "/api/v1/" + RESOURCES[called] + "/{id}", SpanType.Exit,
@@ -143,11 +152,11 @@ final class NativeAgents implements Traffic {
                           .setPeer(peer).setIsError(error)
                           .addTags(tag("url", "http://" + peer + "/api/v1/" + RESOURCES[called] + "/17"))
                           .addTags(tag("http.method", "GET")))
-            .addSpans(span(2, 0, start + 6, 1 + random.nextInt(random.nextInt(50) == 0 ? 200 : 4), "Redis/GET",
-                           SpanType.Exit, SpanLayer.Cache, 57)
+            .addSpans(span(2, 0, start + 6, 1 + random.nextInt(random.nextInt(50) == 0 ? 200 : 4),
+                           cacheWrite ? "Redis/SET" : "Redis/GET", SpanType.Exit, SpanLayer.Cache, 57)
                           .setPeer("redis-" + caller % 5 + ".cache:6379")
-                          .addTags(tag("cache.type", "Redis")).addTags(tag("cache.op", "read"))
-                          .addTags(tag("cache.cmd", "GET"))
+                          .addTags(tag("cache.type", "Redis")).addTags(tag("cache.op", cacheWrite ? "write" : "read"))
+                          .addTags(tag("cache.cmd", cacheWrite ? "SET" : "GET"))
                           .addTags(tag("cache.key", "session:" + random.nextInt(1 << 20))))
             .addSpans(sql(1, start + 2))
             .addSpans(entry(start, millis, entered, error)).build();
@@ -202,18 +211,23 @@ final class NativeAgents implements Traffic {
     }
 
     /**
-     * The fixture as if it happened now, under ids of its own.
+     * The fixture as if it happened now, under ids of its own. Two of them have an empty trace id or address of a caller,
+     * which no agent sends and no rule asks for: BanyanDB fails every list of traces with such an id in it, and
+     * Elasticsearch a batch with an alias of no address.
      */
     private static SegmentObject branch(final SegmentObject fixture, final int round) {
         final long shift = System.currentTimeMillis() - 1000 - CheckerSegments.START;
         final String suffix = "." + round;
         final SegmentObject.Builder segment = fixture.toBuilder();
-        if (!segment.getTraceId().isEmpty()) {
-            segment.setTraceId(segment.getTraceId() + suffix);
-        }
-        segment.setTraceSegmentId(segment.getTraceSegmentId() + suffix);
+        segment.setTraceId(segment.getTraceId() + suffix).setTraceSegmentId(segment.getTraceSegmentId() + suffix);
         for (final SpanObject.Builder span : segment.getSpansBuilderList()) {
             span.setStartTime(span.getStartTime() + shift).setEndTime(span.getEndTime() + shift);
+            for (final SegmentReference.Builder ref : span.getRefsBuilderList()) {
+                if (ref.getRefType() == RefType.CrossProcess && span.getSpanLayer() != SpanLayer.MQ
+                    && ref.getNetworkAddressUsedAtPeer().isEmpty()) {
+                    ref.setNetworkAddressUsedAtPeer("10.1.0.1:8080");
+                }
+            }
         }
         return segment.build();
     }

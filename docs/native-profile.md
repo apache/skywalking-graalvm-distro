@@ -91,7 +91,8 @@ writing its own profile. The profiles are merged into the one that is published.
 its own, named in the first line it prints, and touches nothing outside it. Pick scenarios with
 `SCENARIOS=mesh,cluster`; `DURATION` and `STORAGES` replace what they say, for a quick try. The script's header has all
 variables. The CPUs of the OAP, the storage and the load can be pinned with `OAP_CPUSET`, `STORAGE_CPUSET` and
-`LOAD_CPUSET`, such as `0-7,24-31`; on a shared machine, keep them on separate physical cores.
+`LOAD_CPUSET`, such as `0-7,24-31`; on a shared machine, keep them on separate physical cores. They do not reach the
+containers of e2e cases, whose compose files would need a `cpuset` of their own.
 
 The run needs Docker, with limits that add up to 18 CPUs and 26 GB (the cluster scenario: 24 CPUs and 36 GB), `zstd` and
 Python 3. The `e2e` scenario also needs [`e2e`](https://github.com/apache/skywalking-infra-e2e), `swctl` and `yq` on the
@@ -123,8 +124,8 @@ one typical use, which is what makes its code hot, and one brings the rest of th
 | `mesh` | both | Envoy access logs through ALS and the LAL rules, over few agent segments |
 | `otlp-analysis` | BanyanDB | OTLP traces analyzed by the TAL rules, with OTLP metrics |
 | `metrics-and-traces` | BanyanDB | OTLP metrics through the MAL rules, traces only stored; PromQL and TraceQL |
-| `cluster` | BanyanDB | two OAPs that find each other through a Kubernetes API and send metrics to one another; OTLP traces stored as Zipkin's |
-| `everything` | both | every receiver, fetcher and exporter, and every query API; in Elasticsearch an index for each kind of metric and record, where `mesh` has one for all |
+| `cluster` | BanyanDB | two OAPs that find each other through a Kubernetes API and send metrics to one another; OTLP traces stored as Zipkin's, native ones sampled by half |
+| `everything` | both | every receiver, fetcher and exporter, every query API, and alarm rules that fire; in Elasticsearch an index for each kind of metric and record, where `mesh` has one for all |
 | `e2e` | as the cases | profiling tasks real agents carry out: the few e2e cases in its `e2e-cases.txt` |
 
 | In a scenario's directory | |
@@ -171,13 +172,19 @@ here; `LIBS=<directory>` names the jars of another one, which have to be all the
 
 ### A Load That Was Not Recorded
 
-The gate knows what has to run. Whether the profile also knows what a real load runs is a measurement: record that load
-with the instrumented image, outside the scenarios (upstream's e2e cases, a benchmark, a copy of real traffic). It writes
-`default.iprof` into its working directory when it is stopped with `SIGTERM`. Then ask how much of it the profile knows:
+The gate knows what has to run. Whether the profile also knows what a real load runs is a measurement: record a load the
+scenarios do not have with the same instrumented image, and ask how much of it the profile knows. The e2e cases of this
+repository are such loads. Name some in the `e2e-cases.txt` of a scenario directory of your own, each as a path from there
+and the reason:
 
 ```bash
-make profile-coverage PGO_PROFILE=<recorded profile> OTHER_LOAD=<profile of the other load>
+make record-profile SCENARIOS=$PWD/other-load OUT_DIR=$PWD/other-load/out BASE_PROFILE=<recorded profile>
+make profile-coverage PGO_PROFILE=<recorded profile> OTHER_LOAD=$PWD/other-load/out/oap.iprof
 ```
+
+With `BASE_PROFILE` the gate at the end of the recording counts both, so it does not ask a few cases to cover everything. A
+benchmark or a copy of real traffic works too: run it against the instrumented image, which writes `default.iprof` into its
+working directory when it is stopped with `SIGTERM`.
 
 It prints the share of that load's calls that went to methods the profile knows, and the most called others. Less than
 99.5%, or a method of your own among them with one of 100,000 calls, fails: a case is missing. When the others are nearly
@@ -197,7 +204,8 @@ all `com.oracle.svm.core` classes of a garbage collector, the two images were bu
 | a DAO method | a query that reaches it: look for its callers |
 
 A **query API** needs a request per handler method, with parameters that find data, so its traffic must run in the same
-scenario. Variables such as `${service}` are filled with what the OAP has (`Names` lists them):
+scenario. Variables such as `${service}` are filled with what the OAP has (`HttpQueries` lists them); `${duration}` is a
+range by the minute, now and then by the hour or the day, as each has tables of its own:
 
 ```yaml
 defaults:
@@ -209,7 +217,8 @@ requests:
 
 A **receiver** needs data like its senders', with values that grow, over the protocol they use, for each of its handler
 methods. `Oap` has the gRPC channel (`channel`), sends HTTP bodies (`send`), asks GraphQL (`graphql`) and gives the
-observer for asynchronous gRPC calls (`ignore()`), which counts the ones that fail:
+observer for asynchronous gRPC calls (`ignore()`), which counts the ones that fail. A sender that keeps its stream open
+has to do so here too, with a `KeptStream`, or the setup of a call is recorded as a part of every message:
 
 ```java
 public final class TrackTraffic implements Traffic {
@@ -306,7 +315,8 @@ commas.
   the file sets another.
 - `Traffic` classes come in a jar in `lib/`, compiled against `test/profile/target/classes` and named in
   `META-INF/services/org.apache.skywalking.oap.server.graalvm.profile.Traffic`.
-- E2e cases of yours go into an `e2e-cases.txt`; their compose files take the image from `OAP_IMAGE`.
+- E2e cases of yours go into an `e2e-cases.txt`; their compose files have to take the image from `OAP_IMAGE`, as
+  `image: "${OAP_IMAGE:-my-oap:latest}"`. A case that ran another image fails.
 - The traffic is made for the rule files the image carries in `compiled-rules/`, so an excluded bundled rule gets no data
   and an added one needs a case.
 

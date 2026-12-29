@@ -14,11 +14,12 @@
 # limitations under the License.
 import hashlib
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
 
-from images import profile, run
+from images import PROFILE, profile, run
 
 COMMIT = "4a142cd130ed749d24109ef16fded5ce88857e1f"
 GOOD = f"timestamp=20261229T013000Z\ncommit={COMMIT}\nscenarios=mesh cluster\n"
@@ -118,6 +119,41 @@ class RegistryTest(unittest.TestCase):
 
 
 class RecordTest(unittest.TestCase):
+    def setUp(self):
+        # A copy of the script with a docker and a mvnw that only write down how they were called
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = temporary.name
+        self.calls = self.write("calls", "")
+        self.write("tree/test/profile/cases/a.yaml", "")
+        shutil.copy(os.path.join(PROFILE, "record.sh"), os.path.join(self.directory, "tree/test/profile"))
+        self.write("tree/test/e2e/script/env", "SW_BANYANDB_COMMIT=1\nSW_AI_SESSIONIZER_COMMIT=2\n")
+        self.write("tree/mvnw", "#!/bin/sh\n")
+        self.write("bin/docker", '''#!/bin/sh
+echo "$COMPOSE_PROJECT_NAME $*" >>"$CALLS"
+case "$*" in
+    "cp "*) for to; do :; done; mkdir "$to" ;;
+    *" ps "*) echo "1 oap $OAP_IMAGE" ;;
+esac
+''')
+
+    def write(self, name, text):
+        path = os.path.join(self.directory, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as out:
+            out.write(text)
+        os.chmod(path, 0o755)
+        return path
+
+    def check(self, scenario, **environment):
+        done = subprocess.run([os.path.join(self.directory, "tree/test/profile/record.sh"), "check"],
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env={
+                                  **os.environ, "PATH": f"{self.directory}/bin:{os.environ['PATH']}", "CALLS": self.calls,
+                                  "OUT_DIR": f"{self.directory}/out", "SCENARIOS": f"{self.directory}/{scenario}",
+                                  **environment})
+        with open(self.calls) as calls:
+            return done.returncode, done.stdout, calls.read().splitlines()
+
     def test_runs_of_the_same_name(self):
         with tempfile.TemporaryDirectory() as directory:
             for name in "a/fleet", "b/fleet":
@@ -127,6 +163,39 @@ class RecordTest(unittest.TestCase):
             code, printed = run("record.sh", "check", SCENARIOS=f"{directory}/a/fleet,{directory}/b/fleet")
             self.assertNotEqual(0, code)
             self.assertIn("fleet-banyandb fleet-elasticsearch", printed)
+
+    def test_keeps_what_others_put_into_the_output_directory(self):
+        self.write("fleet/scenario.env", "TRAFFIC=agents\n")
+        self.write("none/e2e-cases.txt", "# none\n")
+        theirs = [self.write(f"out/{name}", "theirs") for name in (
+            ".gitignore", "-notes", "rules/own.yaml", "e2e/case.yaml", "scenario/scenario.env", "oap.iprof.txt",
+            "fleet-banyandb.md", "fleet-banyandb-1.md", "fleet-banyandb/scenario.env")]
+        earlier = [self.write(f"out/{name}", "earlier") for name in (
+            "oap.iprof", "oap.iprof.zst", "oap.iprof.properties", "coverage.txt", "fleet-banyandb.iprof",
+            "fleet-banyandb-1.iprof", "fleet-banyandb-2-oap.log")]
+        code, printed, _ = self.check("none")
+        for path in theirs + earlier:
+            self.assertTrue(os.path.exists(path), path)
+        self.assertNotEqual(0, code)
+        self.assertIn("nothing to run", printed)
+        code, printed, _ = self.check("fleet")
+        self.assertEqual(0, code, printed)
+        for path in theirs:
+            self.assertTrue(os.path.exists(path), path)
+        for path in earlier:
+            self.assertFalse(os.path.exists(path), path)
+
+    def test_touches_only_a_project_of_its_own(self):
+        self.write("fleet/scenario.env", "TRAFFIC=agents\n")
+        code, printed, calls = self.check("fleet", COMPOSE_PROJECT_NAME="theirs")
+        self.assertEqual(0, code, printed)
+        self.assertTrue([call for call in calls if " down " in call])
+        self.assertEqual([], [call for call in calls if not call.startswith("native-profile-") or "theirs" in call])
+        self.write("fleet/scenario.env", "COMPOSE_PROJECT_NAME=theirs\n")
+        code, printed, calls = self.check("fleet")
+        self.assertNotEqual(0, code)
+        self.assertIn("COMPOSE_PROJECT_NAME: readonly", printed)
+        self.assertEqual([], [call for call in calls if "theirs" in call])
 
 
 if __name__ == "__main__":

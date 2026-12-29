@@ -29,6 +29,8 @@ import io.opentelemetry.proto.collector.metrics.v1.MetricsServiceGrpc.MetricsSer
 import io.opentelemetry.proto.common.v1.AnyValue;
 import io.opentelemetry.proto.common.v1.KeyValue;
 import io.opentelemetry.proto.metrics.v1.AggregationTemporality;
+import io.opentelemetry.proto.metrics.v1.ExponentialHistogram;
+import io.opentelemetry.proto.metrics.v1.ExponentialHistogramDataPoint;
 import io.opentelemetry.proto.metrics.v1.Gauge;
 import io.opentelemetry.proto.metrics.v1.Histogram;
 import io.opentelemetry.proto.metrics.v1.HistogramDataPoint;
@@ -54,6 +56,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -75,6 +78,13 @@ import org.apache.skywalking.apm.network.language.agent.v3.MeterSingleValue;
  */
 final class MetricSamples implements Traffic {
     static final int ENTITIES = 8;
+    /**
+     * What no rule reads, on every point of a sample or on none, as a rule may join its metrics by their labels.
+     */
+    private static final List<KeyValue> TYPED_ATTRIBUTES = List.of(attribute("cpu.logical_number", 3),
+        KeyValue.newBuilder().setKey("jvm.thread.daemon").setValue(AnyValue.newBuilder().setBoolValue(true)).build());
+    private static final String METER_SERVICE = "agent::meter-";
+    private static final String METER_INSTANCE = "instance-";
     private static final Pattern FILTER_LABEL =
         Pattern.compile("tags\\.(\\w+)\\s*(?:==|in\\s*\\[)\\s*'([^']*)'");
     private static final Pattern SERVICE_LABELS =
@@ -93,9 +103,14 @@ final class MetricSamples implements Traffic {
         private final Map<String, String> filterLabels = new LinkedHashMap<>();
         private final Set<String> serviceLabels = new HashSet<>();
         private final Set<String> states = new HashSet<>();
+        /**
+         * Every second sample brings attributes that are no strings.
+         */
+        private final boolean typed;
 
         private Sample(final String file) {
             this.file = file;
+            typed = file.hashCode() % 2 == 0;
         }
     }
 
@@ -106,6 +121,7 @@ final class MetricSamples implements Traffic {
 
     private final Oap oap;
     private final MetricsServiceBlockingStub otlp;
+    private final List<KeptStream<StreamMetricsMessage>> envoys = new ArrayList<>();
     private final String name;
     private final String catalog;
     private final List<Sample> samples = new ArrayList<>();
@@ -120,6 +136,9 @@ final class MetricSamples implements Traffic {
         this.catalog = catalog;
         this.oap = oap;
         otlp = io.opentelemetry.proto.collector.metrics.v1.MetricsServiceGrpc.newBlockingStub(oap.channel);
+        for (int entity = 0; entity < ENTITIES; entity++) {
+            envoys.add(new KeptStream<>(oap, 10, MetricsServiceGrpc.newStub(oap.channel)::streamMetrics));
+        }
         final Path upstream = skywalking.resolve(
             "oap-server/analyzer/meter-analyzer-scripts-test/src/test/resources/scripts/mal");
         final List<Path> files = new ArrayList<>(Samples.files(cases.resolve("mal"), ".data.yaml"));
@@ -173,6 +192,14 @@ final class MetricSamples implements Traffic {
             sample.serviceLabels.remove(matched.group(1));
         }
         return sample;
+    }
+
+    /**
+     * An instance the meter samples are of: the only ones with a network profile, and so with a topology of processes.
+     */
+    static String meterInstanceId() {
+        final int entity = ThreadLocalRandom.current().nextInt(ENTITIES);
+        return ProfilingTasks.id(METER_SERVICE + entity) + ".1_" + ProfilingTasks.id(METER_INSTANCE + entity);
     }
 
     private static List<String> zabbixKeys(final Path rules) throws IOException {
@@ -249,14 +276,22 @@ final class MetricSamples implements Traffic {
             sample.metrics.forEach((name, points) -> {
                 final Metric.Builder metric = Metric.newBuilder().setName(name);
                 if (isHistogram(sample, name, points)) {
-                    metric.setHistogram(histogram(sample, name, points, e, round, now));
+                    final Histogram histogram = histogram(sample, name, points, e, round, now);
+                    // By the name, here and below: a metric keeps its form
+                    if (name.hashCode() % 5 == 0) {
+                        metric.setExponentialHistogram(exponential(histogram));
+                    } else {
+                        metric.setHistogram(histogram);
+                    }
                 } else {
                     final List<NumberDataPoint> data = new ArrayList<>();
-                    points.forEach(point -> data.add(
-                        NumberDataPoint.newBuilder().setTimeUnixNano(now).setAsDouble(value(sample, name, point, round))
-                                       .addAllAttributes(attributes(labels(sample, point, e))).build()));
-                    if (COUNTER.matcher(name).matches()) {
-                        metric.setSum(Sum.newBuilder().setIsMonotonic(true).setAggregationTemporality(
+                    points.forEach(point -> data.add(number(name, value(sample, name, point, round)).setTimeUnixNano(now)
+                                       .addAllAttributes(attributes(labels(sample, point, e)))
+                                       .addAllAttributes(sample.typed ? TYPED_ATTRIBUTES : List.of()).build()));
+                    final boolean counter = COUNTER.matcher(name).matches();
+                    // What goes up and down comes from an UpDownCounter too, not only from a gauge
+                    if (counter || name.hashCode() % 3 == 0) {
+                        metric.setSum(Sum.newBuilder().setIsMonotonic(counter).setAggregationTemporality(
                             AggregationTemporality.AGGREGATION_TEMPORALITY_CUMULATIVE).addAllDataPoints(data));
                     } else {
                         metric.setGauge(Gauge.newBuilder().addAllDataPoints(data));
@@ -266,9 +301,21 @@ final class MetricSamples implements Traffic {
             });
             final ResourceMetrics.Builder resource = ResourceMetrics.newBuilder().addScopeMetrics(scope);
             sample.filterLabels.forEach((k, v) -> resource.getResourceBuilder().addAttributes(attribute(k, v)));
+            if (sample.typed) {
+                resource.getResourceBuilder().addAttributes(attribute("process.pid", 4000 + entity));
+            }
             request.addResourceMetrics(resource);
         }
         return request.build();
+    }
+
+    /**
+     * Most counters and sizes are integers, some come as doubles all the same.
+     */
+    private static NumberDataPoint.Builder number(final String metric, final double value) {
+        final NumberDataPoint.Builder point = NumberDataPoint.newBuilder();
+        return value == Math.rint(value) && metric.hashCode() % 2 != 0 ? point.setAsInt((long) value)
+                                                                       : point.setAsDouble(value);
     }
 
     /**
@@ -303,12 +350,29 @@ final class MetricSamples implements Traffic {
         return histogram.build();
     }
 
+    /**
+     * The same counts in buckets that double in width.
+     */
+    private static ExponentialHistogram exponential(final Histogram histogram) {
+        final ExponentialHistogram.Builder exponential =
+            ExponentialHistogram.newBuilder().setAggregationTemporality(histogram.getAggregationTemporality());
+        histogram.getDataPointsList().forEach(point -> exponential.addDataPoints(ExponentialHistogramDataPoint.newBuilder()
+            .setTimeUnixNano(point.getTimeUnixNano()).addAllAttributes(point.getAttributesList())
+            .setCount(point.getCount()).setSum(point.getSum())
+            .setPositive(ExponentialHistogramDataPoint.Buckets.newBuilder().addAllBucketCounts(point.getBucketCountsList()))));
+        return exponential.build();
+    }
+
     private static List<KeyValue> attributes(final Map<String, String> labels) {
         return labels.entrySet().stream().map(label -> attribute(label.getKey(), label.getValue())).toList();
     }
 
     static KeyValue attribute(final String key, final String value) {
         return KeyValue.newBuilder().setKey(key).setValue(AnyValue.newBuilder().setStringValue(value)).build();
+    }
+
+    private static KeyValue attribute(final String key, final long value) {
+        return KeyValue.newBuilder().setKey(key).setValue(AnyValue.newBuilder().setIntValue(value)).build();
     }
 
     private void meters(final Sample sample, final int round) {
@@ -326,8 +390,8 @@ final class MetricSamples implements Traffic {
                         }
                     });
                     batch.addMeterData(MeterData.newBuilder().setSingleValue(value)
-                                                .setService("agent::meter-" + entity)
-                                                .setServiceInstance("instance-" + entity)
+                                                .setService(METER_SERVICE + entity)
+                                                .setServiceInstance(METER_INSTANCE + entity)
                                                 .setTimestamp(System.currentTimeMillis()));
                 }
             }
@@ -355,8 +419,11 @@ final class MetricSamples implements Traffic {
                       .putFields("service.istio.io/canonical-name", string(service))).build());
             node.putFields("NAME", string(service + "-0")).putFields("NAMESPACE", string("default"))
                 .putFields("WORKLOAD_NAME", string(service));
-            final StreamMetricsMessage.Builder message = StreamMetricsMessage.newBuilder().setIdentifier(
-                StreamMetricsMessage.Identifier.newBuilder().setNode(Node.newBuilder().setId(service).setMetadata(node)));
+            final StreamMetricsMessage.Builder message = StreamMetricsMessage.newBuilder();
+            if (envoys.get(entity).isNew()) {
+                message.setIdentifier(StreamMetricsMessage.Identifier.newBuilder().setNode(
+                    Node.newBuilder().setId(service).setMetadata(node)));
+            }
             sample.metrics.forEach((name, points) -> points.forEach(point -> {
                 // The receiver makes metrics_name out of the names Envoy gives its cluster and listener metrics
                 final String wireName = point.labels.getOrDefault("metrics_name", name);
@@ -370,11 +437,13 @@ final class MetricSamples implements Traffic {
                 message.addEnvoyMetrics(Metrics.MetricFamily.newBuilder().setName(wireName)
                                                             .setType(Metrics.MetricType.GAUGE).addMetric(metric));
             }));
-            final StreamObserver<StreamMetricsMessage> stream =
-                MetricsServiceGrpc.newStub(oap.channel).streamMetrics(oap.ignore());
-            stream.onNext(message.build());
-            stream.onCompleted();
+            envoys.get(entity).send(message.build());
         }
+    }
+
+    @Override
+    public void finish() {
+        envoys.forEach(KeptStream::finish);
     }
 
     static Value string(final String text) {

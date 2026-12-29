@@ -249,14 +249,24 @@ final class Names implements Traffic {
     }
 
     /**
-     * The last quarter of an hour, or for one query in ten the last day by the hour.
+     * The last quarter of an hour, for one query in ten the last day by the hour, for one in twenty the last week by the
+     * day: each step has tables of its own.
      */
     static Map<String, String> duration() {
-        final Instant now = Instant.now();
-        if (ThreadLocalRandom.current().nextInt(10) == 0) {
-            return Map.of("start", MINUTE.format(now.minusSeconds(86400)).substring(0, 13),
-                          "end", MINUTE.format(now).substring(0, 13), "step", "HOUR");
+        switch (ThreadLocalRandom.current().nextInt(20)) {
+            case 0:
+                return duration(7 * 86400, "yyyy-MM-dd".length(), "DAY");
+            case 1:
+            case 2:
+                return duration(86400, "yyyy-MM-dd HH".length(), "HOUR");
+            default:
+                return duration(900, "yyyy-MM-dd HHmm".length(), "MINUTE");
         }
-        return Map.of("start", MINUTE.format(now.minusSeconds(900)), "end", MINUTE.format(now), "step", "MINUTE");
+    }
+
+    private static Map<String, String> duration(final long seconds, final int written, final String step) {
+        final Instant now = Instant.now();
+        return Map.of("start", MINUTE.format(now.minusSeconds(seconds)).substring(0, written),
+                      "end", MINUTE.format(now).substring(0, written), "step", step);
     }
 }

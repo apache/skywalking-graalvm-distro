@@ -26,6 +26,8 @@ import com.google.protobuf.ByteString;
 import com.google.protobuf.util.JsonFormat;
 import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
 import io.opentelemetry.proto.collector.trace.v1.TraceServiceGrpc;
+import io.opentelemetry.proto.common.v1.AnyValue;
+import io.opentelemetry.proto.common.v1.ArrayValue;
 import io.opentelemetry.proto.common.v1.KeyValue;
 import io.opentelemetry.proto.trace.v1.ResourceSpans;
 import io.opentelemetry.proto.trace.v1.ScopeSpans;
@@ -194,18 +196,42 @@ final class OtlpTraces implements Traffic {
             if (layer != null) {
                 resource.getResourceBuilder().addAttributes(MetricSamples.attribute("service.layer", layer));
             }
+            if (sometimes()) {
+                resource.getResourceBuilder().addAttributes(array("process.command_args", "java", "-jar", "app.jar"));
+            }
             for (final ScopeSpans.Builder scope : resource.getScopeSpansBuilderList()) {
                 for (final Span.Builder span : scope.getSpansBuilderList()) {
                     span.setTraceId(mix(span.getTraceId(), mask)).setSpanId(mix(span.getSpanId(), mask))
                         .setParentSpanId(mix(span.getParentSpanId(), mask))
                         .setStartTimeUnixNano(span.getStartTimeUnixNano() + shift)
                         .setEndTimeUnixNano(span.getEndTimeUnixNano() + shift);
+                    if (span.getKind() == Span.SpanKind.SPAN_KIND_CLIENT && sometimes()) {
+                        // Named by hand, as some configure their SDK
+                        span.addAttributes(MetricSamples.attribute("peer.service", "payments"));
+                    } else if (span.getKind() == Span.SpanKind.SPAN_KIND_SERVER && sometimes()) {
+                        span.addAttributes(array("http.request.header.x-forwarded-for", "203.0.113.7", "10.2.0.1"));
+                    }
                     span.getEventsBuilderList().forEach(event -> event.setTimeUnixNano(event.getTimeUnixNano() + shift));
                 }
             }
             renewed.add(resource.build());
         }
         return renewed;
+    }
+
+    /**
+     * What some senders are set up to add.
+     */
+    private static boolean sometimes() {
+        return ThreadLocalRandom.current().nextInt(20) == 0;
+    }
+
+    private static KeyValue array(final String key, final String... values) {
+        final ArrayValue.Builder array = ArrayValue.newBuilder();
+        for (final String value : values) {
+            array.addValues(AnyValue.newBuilder().setStringValue(value));
+        }
+        return KeyValue.newBuilder().setKey(key).setValue(AnyValue.newBuilder().setArrayValue(array)).build();
     }
 
     private static ByteString mix(final ByteString id, final long mask) {
@@ -221,6 +247,8 @@ final class OtlpTraces implements Traffic {
         final JsonArray spans = new JsonArray();
         for (final ResourceSpans resource : trace) {
             final JsonObject endpoint = new JsonObject();
+            endpoint.addProperty("ipv4", "10.2.0." + (1 + spans.size() % 250));
+            endpoint.addProperty("port", 8080);
             for (final KeyValue attribute : resource.getResource().getAttributesList()) {
                 if ("service.name".equals(attribute.getKey())) {
                     endpoint.addProperty("serviceName", attribute.getValue().getStringValue());
@@ -250,12 +278,35 @@ final class OtlpTraces implements Traffic {
             zipkin.addProperty("kind", kind);
         }
         zipkin.add("localEndpoint", endpoint);
+        // Half of the spans say whom they called, or were called by, and when a message went over the wire
+        if (ThreadLocalRandom.current().nextBoolean()) {
+            final JsonObject remote = new JsonObject();
+            for (final KeyValue attribute : span.getAttributesList()) {
+                if ("server.address".equals(attribute.getKey())) {
+                    remote.addProperty("serviceName", text(attribute));
+                }
+            }
+            remote.addProperty("ipv4", "10.2.1.7");
+            remote.addProperty("port", 41000);
+            zipkin.add("remoteEndpoint", remote);
+            final JsonArray annotations = new JsonArray();
+            annotations.add(annotation(span.getStartTimeUnixNano(), "wr"));
+            annotations.add(annotation(span.getEndTimeUnixNano(), "ws"));
+            zipkin.add("annotations", annotations);
+        }
         final JsonObject tags = new JsonObject();
         for (final KeyValue attribute : span.getAttributesList()) {
             tags.addProperty(attribute.getKey(), text(attribute));
         }
         zipkin.add("tags", tags);
         return zipkin;
+    }
+
+    private static JsonObject annotation(final long nanos, final String value) {
+        final JsonObject annotation = new JsonObject();
+        annotation.addProperty("timestamp", nanos / 1000);
+        annotation.addProperty("value", value);
+        return annotation;
     }
 
     private static String text(final KeyValue attribute) {

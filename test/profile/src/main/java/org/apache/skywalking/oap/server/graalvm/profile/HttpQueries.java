@@ -37,6 +37,8 @@ import java.util.regex.Pattern;
 final class HttpQueries implements Queries {
     private static final Pattern VARIABLE = Pattern.compile("\\$\\{([^}]+)}");
     private static final int PER_ROUND = 2;
+    /** The one variable that is JSON itself. */
+    private static final String DURATION = "duration";
 
     private final String name;
     private final Oap oap;
@@ -141,7 +143,7 @@ final class HttpQueries implements Queries {
             }
             if (escape == Escape.URL) {
                 value = Oap.encode(value);
-            } else if (escape == Escape.JSON) {
+            } else if (escape == Escape.JSON && !DURATION.equals(variable.group(1))) {
                 final String quoted = Oap.GSON.toJson(value);
                 value = quoted.substring(1, quoted.length() - 1);
             }
@@ -182,6 +184,8 @@ final class HttpQueries implements Queries {
                 return before + "000000";
             case "endNanos":
                 return now + "000000";
+            case DURATION:
+                return Oap.GSON.toJson(Names.duration());
             case "startMinute":
                 return Names.minute(before);
             case "endMinute":

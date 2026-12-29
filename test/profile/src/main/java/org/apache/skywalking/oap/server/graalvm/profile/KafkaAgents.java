@@ -55,7 +55,7 @@ final class KafkaAgents implements Traffic {
         config.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, servers);
         config.put(ProducerConfig.LINGER_MS_CONFIG, 50);
         producer = new KafkaProducer<>(config, new StringSerializer(), new ByteArraySerializer());
-        agents = new NativeAgents(oap);
+        agents = new NativeAgents(oap, 23);
         this.zipkin = zipkin;
     }
 
