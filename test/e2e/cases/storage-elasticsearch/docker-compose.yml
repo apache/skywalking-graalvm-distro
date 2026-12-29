@@ -24,7 +24,7 @@ services:
       ES_JAVA_OPTS: -Xms2g -Xmx2g
 
   oap:
-    image: skywalking-oap-native:latest
+    image: "${OAP_IMAGE:-skywalking-oap-native:latest}"
     expose:
       - 11800
       - 12800

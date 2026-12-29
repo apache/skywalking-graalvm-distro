@@ -64,7 +64,7 @@ services:
         condition: service_healthy
 
   oap:
-    image: skywalking-oap-native:latest
+    image: "${OAP_IMAGE:-skywalking-oap-native:latest}"
     expose:
       - 11800
       - 12800
