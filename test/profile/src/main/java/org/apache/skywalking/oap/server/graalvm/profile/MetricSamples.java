@@ -42,7 +42,6 @@ import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.Socket;
-import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -218,9 +217,15 @@ final class MetricSamples implements Traffic {
     }
 
     /**
-     * What one of the OTLP samples is sent as.
+     * What one of the OTLP samples is sent as, or a gauge no rule reads when the image has a rule of none of them.
      */
     ExportMetricsServiceRequest otlp(final int round) {
+        if (samples.isEmpty()) {
+            return ExportMetricsServiceRequest.newBuilder().addResourceMetrics(ResourceMetrics.newBuilder().addScopeMetrics(
+                ScopeMetrics.newBuilder().addMetrics(Metric.newBuilder().setName("requests").setGauge(Gauge.newBuilder()
+                    .addDataPoints(NumberDataPoint.newBuilder().setTimeUnixNano(System.currentTimeMillis() * 1_000_000)
+                                                  .setAsDouble(round)))))).build();
+        }
         return otlp(samples.get(round % samples.size()), round);
     }
 
@@ -388,11 +393,8 @@ final class MetricSamples implements Traffic {
                         "tags", labels(sample, point, entity), "timestamp", System.currentTimeMillis() / 1000));
                 }
             }
-            final HttpResponse<String> response =
-                oap.post(12800, "/telegraf", "application/json", Oap.GSON.toJson(Map.of("metrics", data)));
-            if (response.statusCode() != 200) {
-                throw new IOException("telegraf " + response.statusCode() + " " + response.body());
-            }
+            oap.send(12800, "/telegraf", "application/json",
+                     Oap.GSON.toJson(Map.of("metrics", data)).getBytes(StandardCharsets.UTF_8));
         }
     }
 

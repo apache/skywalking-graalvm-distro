@@ -116,28 +116,30 @@ final class EbpfAgents implements Traffic {
             return;
         }
         // What the UI shows of them
-        final var schedules = graphql("query {r: queryEBPFProfilingSchedules(taskId: \"cpu-task\") {scheduleId startTime endTime "
+        oap.graphql("query($s: ID!) {r: queryContinuousProfilingMonitoringInstances(serviceId: $s, target: NETWORK) {id name "
+            + "attributes {name value} triggeredCount processes {id name labels triggeredCount}}}", Map.of("s", SERVICE_ID));
+        final var schedules = oap.graphql("query {r: queryEBPFProfilingSchedules(taskId: \"cpu-task\") {scheduleId startTime endTime "
             + "process {id name}}}", Map.of()).getAsJsonArray("r");
         if (!schedules.isEmpty()) {
             final JsonObject schedule = schedules.get(0).getAsJsonObject();
-            graphql("query($id: ID!, $s: Long!, $e: Long!) {r: analysisEBPFProfilingResult(scheduleIdList: [$id], timeRanges: "
+            oap.graphql("query($id: ID!, $s: Long!, $e: Long!) {r: analysisEBPFProfilingResult(scheduleIdList: [$id], timeRanges: "
                 + "[{start: $s, end: $e}], aggregateType: COUNT) {tip trees {elements {id parentId symbol dumpCount}}}}",
                 Map.of("id", schedule.get("scheduleId"), "s", now - 60_000, "e", now));
         }
     }
 
     private void tasks() throws Exception {
-        graphql("mutation($s: ID!) {r: setContinuousProfilingPolicy(request: {serviceId: $s, targets: [{targetType: NETWORK, "
+        oap.graphql("mutation($s: ID!) {r: setContinuousProfilingPolicy(request: {serviceId: $s, targets: [{targetType: NETWORK, "
             + "checkItems: [{type: HTTP_ERROR_RATE, threshold: \"30\", period: 10, count: 3, uriRegex: \"/a.*\"}]}]}) "
             + "{status errorReason}}", Map.of("s", SERVICE_ID));
-        graphql("mutation($s: String!, $t: Long!) {r: createEBPFProfilingFixedTimeTask(request: {serviceId: $s, processLabels: "
+        oap.graphql("mutation($s: String!, $t: Long!) {r: createEBPFProfilingFixedTimeTask(request: {serviceId: $s, processLabels: "
             + "[\"web\"], startTime: $t, duration: 600, targetType: ON_CPU}) {status errorReason id}}",
             Map.of("s", SERVICE_ID, "t", System.currentTimeMillis()));
-        final JsonObject network = graphql("mutation($i: String!) {r: createEBPFNetworkProfiling(request: {instanceId: $i, "
+        final JsonObject network = oap.graphql("mutation($i: String!) {r: createEBPFNetworkProfiling(request: {instanceId: $i, "
             + "samplings: [{uriRegex: \"/b.*\", minDuration: 100, when4xx: true, when5xx: true, settings: "
             + "{requireCompleteRequest: true, requireCompleteResponse: false}}]}) {status errorReason id}}",
             Map.of("i", SERVICE_ID + "_aG9zdC0x")).getAsJsonObject("r");
-        graphql("mutation($t: ID!) {r: keepEBPFNetworkProfiling(taskId: $t) {status errorReason}}",
+        oap.graphql("mutation($t: ID!) {r: keepEBPFNetworkProfiling(taskId: $t) {status errorReason}}",
                 Map.of("t", network.get("id").isJsonNull() ? "none" : network.get("id").getAsString()));
         for (int i = 0; i < 10; i++) {
             ContinuousProfilingServiceGrpc.newStub(oap.channel).reportProfilingTask(ContinuousProfilingReport.newBuilder()
@@ -163,13 +165,4 @@ final class EbpfAgents implements Traffic {
         return Instant.newBuilder().setSeconds(millis / 1000).setNanos((int) (millis % 1000) * 1_000_000).build();
     }
 
-    private JsonObject graphql(final String query, final Map<String, ?> variables) throws Exception {
-        final String body = oap.post(12800, "/graphql", "application/json",
-                                     Oap.GSON.toJson(Map.of("query", query, "variables", variables))).body();
-        final JsonObject answer = Oap.parse(body).getAsJsonObject();
-        if (answer.has("errors")) {
-            throw new IllegalStateException(body);
-        }
-        return answer.getAsJsonObject("data");
-    }
 }

@@ -139,6 +139,9 @@ jobs:
       - name: Compile & Install
         run: make compile
 
+      - name: Test the native profile's tools
+        run: make test-profile
+
       - name: Javadoc
         run: make javadoc
 

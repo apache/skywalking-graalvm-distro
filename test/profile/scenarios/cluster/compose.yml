@@ -64,6 +64,10 @@ services:
       KUBECONFIG: /kubernetes/oap.yaml
       SW_ENVOY_METRIC_ALS_HTTP_ANALYSIS: mx-mesh,persistence
       SW_ENVOY_METRIC_ALS_TCP_ANALYSIS: mx-mesh,persistence
+      # OTLP traces stored as Zipkin's, the other way to store them
+      SW_OTEL_TRACE_STORAGE: zipkin
+      SW_RECEIVER_ZIPKIN: default
+      SW_QUERY_ZIPKIN: default
 
   oap2:
     <<: *node

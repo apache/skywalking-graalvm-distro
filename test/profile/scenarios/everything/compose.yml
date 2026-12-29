@@ -26,6 +26,8 @@ services:
       SW_TRACEQL_ENABLE_DATASOURCE_SKYWALKING: "true"
       SW_TRACEQL_ENABLE_DATASOURCE_OTLP: "true"
       SW_AI_AGENT_CONVERSATION_MAX_FILE_BYTES: 2097152
+      # An index for each metric function and record type, where `mesh` has the default, one for all
+      SW_STORAGE_ES_LOGIC_SHARDING: "true"
       # Agents and Zipkin through Kafka in, traces and logs exported to it
       SW_KAFKA_FETCHER: default
       SW_KAFKA_FETCHER_SERVERS: kafka:9092

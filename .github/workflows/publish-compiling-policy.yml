@@ -26,6 +26,9 @@ on:
       sha256:
         description: 'SHA-256 of its oap.iprof.zst'
         required: true
+      properties_sha256:
+        description: 'SHA-256 of its oap.iprof.properties'
+        required: true
 
 # One at a time, so `latest` is the profile published last
 concurrency:
@@ -47,11 +50,12 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       RELEASE: ${{ inputs.release }}
       SHA256: ${{ inputs.sha256 }}
+      PROPERTIES_SHA256: ${{ inputs.properties_sha256 }}
     steps:
       - name: Check the inputs
         run: |
           [[ "$RELEASE" =~ ^compiling-policy-[0-9]{8}T[0-9]{6}Z$ ]]
-          [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$SHA256" =~ ^[0-9a-f]{64}$ && "$PROPERTIES_SHA256" =~ ^[0-9a-f]{64}$ ]]
 
       - name: Checkout
         uses: actions/checkout@v7
@@ -63,7 +67,7 @@ jobs:
           [ "$(gh release view "$RELEASE" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true ]
           gh release download "$RELEASE" --repo "$GITHUB_REPOSITORY" --dir profile \
             --pattern oap.iprof.zst --pattern oap.iprof.properties
-          echo "$SHA256  profile/oap.iprof.zst" | sha256sum -c -
+          test/profile/registry.sh check profile "$SHA256" "$PROPERTIES_SHA256"
           grep -qx "timestamp=${RELEASE#compiling-policy-}" profile/oap.iprof.properties
 
       - name: Push under the timestamp and latest

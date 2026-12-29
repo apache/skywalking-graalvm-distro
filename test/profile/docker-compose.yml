@@ -94,6 +94,7 @@ services:
       CASES: /profile/target/scenario/cases
       TRAFFIC: "${TRAFFIC:-}"
       DURATION: "${DURATION:-300}"
+      ALL_ANSWER: "${ALL_ANSWER:-false}"
     depends_on:
       oap:
         condition: service_healthy

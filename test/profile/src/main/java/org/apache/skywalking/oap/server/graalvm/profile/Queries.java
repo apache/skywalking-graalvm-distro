@@ -18,14 +18,9 @@
 
 package org.apache.skywalking.oap.server.graalvm.profile;
 
-import java.util.Map;
-
 /**
- * Traffic that asks, and tells which of its queries never answered.
+ * Traffic that asks, and tells what became of each of its queries.
  */
 interface Queries extends Traffic {
-    /**
-     * @return the last error of each query, empty for one that answered
-     */
-    Map<String, String> failures();
+    Answers answers();
 }

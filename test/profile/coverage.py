@@ -18,17 +18,27 @@
 Code the traffic never ran on data gets no profile, and the native compiler takes it for cold. This prints, zone by
 zone, what ran, and names what did not, so the next case to write is plain:
 
-  rule zones     every class generated from a rule ran on data --min-runs times
-  entry points   every gRPC method, annotated HTTP method and GraphQL query of the hand-written code was called
-                 --min-calls times. The boot, error and admin code around them is not judged
+  rule zones     every class generated from a rule ran on data --min-runs times; of OAL the dispatchers and the metrics,
+                 as a filter may keep every source of a dispatcher from one metric
+  aggregation and persistence
+                 every worker, stream processor, remote client and bulk writer took data --min-runs times
+  queries <storage>
+                 every public method of the storage's DAOs was called once. Only of a storage the profile ran on;
+                 one it did not is missing among the providers
+  entry points   every gRPC method, annotated HTTP method, GraphQL query, Netty and Kafka handler of the hand-written code
+                 was called --min-calls times. The boot, error and admin code around them is not judged
   mutations      every GraphQL mutation was called once: a person's action, its work is what follows it
-  providers      an entry point of every module provider's package was called as often, or other code of it, besides
-                 the provider itself, ran --min-runs times: a boot alone stays far below
+  providers      every module provider started, and an entry point of its package was called as often, or other code of
+                 it, besides the provider itself, ran --min-runs times: a boot alone stays far below
 
 Where classes of a zone share a short name, each is printed as "<name> of <class>".
 
 Any profile goes with any build: the published one with the jars of a project's own image tells what it misses there.
 --extension-jar names the project's own jars; every class in them is its code, whatever its package.
+
+--other-load takes the profile of a load nobody recorded for, and tells how much of its calls went to methods the judged
+profiles know: what no list of classes shows. With --gate, less than --min-known percent fails, and so does a method of
+a project's own code that got one of 100,000 calls and is not known.
 
 known-gaps.txt lists what the traffic cannot reach, a regular expression and the reason each; --gate fails on a name
 missing from both, and on an entry whose names are all covered.
@@ -47,35 +57,51 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIBS = os.path.join(HERE, "../../oap-graalvm-server/target/oap-graalvm-jvm-distro/oap-graalvm-jvm-distro/libs")
 OAP = "org.apache.skywalking.oap."
-GENERATED_JAR = "-generated.jar"
+CORE = r"org\.apache\.skywalking\.oap\.server\.core\."
+GENERATED_JAR = re.compile(r"precompiler-.*-generated\.jar")
 # Zone, the package its classes are generated into, the method that runs one on data
 RULE_ZONES = [
     ("TAL rules", OAP + "trace.analyzer.v2.compiler.rt.", {"execute"}),
     ("LAL rules", OAP + "log.analyzer.v2.compiler.rt.", {"execute"}),
     ("MAL expressions", OAP + "meter.analyzer.v2.compiler.rt.", {"run", "test"}),
     ("OAL dispatchers", OAP + "server.core.source.oal.rt.dispatcher.", {"dispatch"}),
+    ("OAL metrics", OAP + "server.core.source.oal.rt.metrics.", {"id0"}),
     ("hierarchy rules", OAP + "server.core.config.v2.compiler.hierarchy.rule.rt.", {"apply"}),
     ("meter classes", OAP + "server.core.analysis.meter.dynamic.", {"createNew"}),
 ]
+BATCH_DAO = re.compile(CORE + r"storage\.IBatchDAO")
+DAO = re.compile(CORE + r".*DAO")
+# What aggregates and persists: what a class is or descends from, and the method that takes the data. Without one, every
+# method counts, also of the classes nested in it: data reaches these through a parent or an observer
+PIPELINE = [(re.compile(pattern), method) for pattern, method in [
+    (CORE + r"worker\.AbstractWorker", "in"), (CORE + r"analysis\.StreamProcessor", "in"),
+    (CORE + r"remote\.RemoteSenderService", "send"), (CORE + r"remote\.client\.RemoteClient", "push"),
+    (CORE + r"remote\.RemoteServiceHandler", None), (BATCH_DAO.pattern, "insert"), (BATCH_DAO.pattern, "flush"),
+    (r".*\.AbstractBulkWriteProcessor", None), (r"org\.apache\.skywalking\.library\.elasticsearch\.bulk\.BulkProcessor", None)]]
 PROVIDERS = "META-INF/services/org.apache.skywalking.oap.server.library.module.ModuleProvider"
 EXTENSION = "META-INF/oap-graalvm-extension.properties"
 HTTP = re.compile(r"Lcom/linecorp/armeria/server/annotation/(Get|Post|Put|Delete|Patch|Head);")
 GRPC = re.compile(r".*Grpc\$\w+ImplBase")
-# The GraphQL types whose fields a resolver serves; GraphQLResolver<T> those of any other
+# Handlers of other servers and clients: what they descend from, and the method that takes the data
+HANDLERS = {"channelRead0": re.compile(r"io\.netty\.channel\.SimpleChannelInboundHandler"),
+            "handle": re.compile(r".*\.kafka\.provider\.handler\.KafkaHandler")}
+# The GraphQL types whose fields a resolver serves; GraphQLResolver<T> those of any other. Not of T alone: upstream has
+# no such resolver, and the wider match errs towards reporting a method
 RESOLVERS = {"Query": re.compile(r"graphql\.kickstart\.tools\.GraphQLQueryResolver"),
              "Mutation": re.compile(r"graphql\.kickstart\.tools\.GraphQLMutationResolver"),
              None: re.compile(r"graphql\.kickstart\.tools\.GraphQLResolver")}
-SCHEMA_TYPE = re.compile(r"^\s*(?:extend\s+)?type\s+(\w+)[^{]*\{(.*?)^\s*\}", re.S | re.M)
-SCHEMA_FIELD = re.compile(r"^\s*(\w+)\s*(?:\([^)]*\))?\s*:", re.M)
+SCHEMA_TOKEN = re.compile(r'"""(?:\\"""|.)*?"""|"(?:\\.|[^"\\\n])*"|#[^\n]*|\w+|[^\s\w]', re.S)
+SCHEMA_KEYWORDS = {"type", "input", "interface", "enum", "union", "scalar", "schema", "directive"}
 PRIMITIVES = {"void": "V", "boolean": "Z", "byte": "B", "char": "C", "short": "S", "int": "I", "long": "J", "float": "F",
               "double": "D"}
 
-ClassFile = collections.namedtuple("ClassFile", "parents methods constants")
+ClassFile = collections.namedtuple("ClassFile", "parents methods constants concrete")
 
 
 def parse(data):
-    """The parents of a class file, its public instance methods (name, descriptor, annotation types), and by method the
-    constant it begins with loading, which is what a method that only returns one does."""
+    """The parents of a class file, its public instance methods (name, descriptor, annotation types), by method the
+    constant it begins with loading, which is what a method that only returns one does, and whether it can have
+    instances."""
     position, pool, index = 10, {}, 1
     while index < struct.unpack_from(">H", data, 8)[0]:
         tag = data[position]
@@ -113,7 +139,8 @@ def parse(data):
         else:
             position += 4 if tag == "e" else 2
 
-    position += 4
+    concrete = not u2() & 0x0600
+    position += 2
     parents = [pool[pool[i]].replace("/", ".") for i in [u2()] + [u2() for _ in range(u2())] if i]
     methods, constants = [], {}
     for is_method in (False, True):
@@ -132,10 +159,26 @@ def parse(data):
                         constant = pool.get(code[1] if code[0] == 0x12 else code[1] << 8 | code[2])
                         constants[name] = pool[constant] if isinstance(constant, int) else None
                 position = end
-            # Public, and none of static, bridge, abstract or synthetic
-            if is_method and access & 0x1449 == 0x0001 and not name.startswith("<"):
+            # None of static, bridge, abstract or synthetic, and public; Netty's method is a protected one
+            if is_method and not access & 0x1448 and (access & 0x0001 or access & 0x0004 and name == "channelRead0") \
+                    and not name.startswith("<"):
                 methods.append((name, descriptor, annotations))
-    return ClassFile(parents, methods, constants)
+    return ClassFile(parents, methods, constants, concrete)
+
+
+def schema_fields(text):
+    """The object types of a GraphQL schema with each of their fields, wherever the lines break."""
+    tokens = [token for token in SCHEMA_TOKEN.findall(text) if token[0] not in '"#']
+    name, nesting = None, ""
+    for before, token, after in zip([""] + tokens, tokens, tokens[1:] + [""]):
+        if token in "{([":
+            nesting += token
+        elif token in "})]":
+            nesting = nesting[:-1]
+        elif not nesting and token in SCHEMA_KEYWORDS and before not in ("@", "type"):
+            name = after if token == "type" else None
+        elif nesting == "{" and name and before != "@" and after in ("(", ":"):
+            yield name, token
 
 
 class Classes:
@@ -145,21 +188,22 @@ class Classes:
         self.generated, self.files, self.jar, services, shipped = [], {}, {}, {}, set()
         # The fields of the GraphQL types: Query, Mutation, and all others under None
         self.fields = collections.defaultdict(set)
-        own = {os.path.basename(path) for path in extensions}
-        for path in [p for p in jars if os.path.basename(p) not in own] + extensions:
+        # The extensions last: what is in both is the project's own
+        for path in jars + extensions:
             with reading(path), zipfile.ZipFile(path) as jar:
                 for entry in jar.namelist():
                     name = entry[:-len(".class")].replace("/", ".")
                     if entry == PROVIDERS:
-                        services.update((line.strip(), path) for line in jar.read(entry).decode().splitlines()
-                                        if line.strip() and not line.startswith("#"))
+                        lines = (line.partition("#")[0].strip() for line in jar.read(entry).decode().splitlines())
+                        services.update((line, path) for line in lines if line)
                     elif entry == EXTENSION:
                         shipped.update(modules(jar.read(entry).decode()))
                     elif entry.endswith(".graphqls"):
-                        self.read_schema(jar.read(entry).decode())
+                        for kind, field in schema_fields(jar.read(entry).decode()):
+                            self.fields[kind if kind in RESOLVERS else None].add(field)
                     elif not entry.endswith(".class"):
                         continue
-                    elif path.endswith(GENERATED_JAR):
+                    elif path not in extensions and GENERATED_JAR.fullmatch(os.path.basename(path)):
                         self.generated.append(name)
                     elif path in extensions or name.startswith("org.apache.skywalking."):
                         self.files[name], self.jar[name] = parse(jar.read(entry)), path
@@ -183,11 +227,6 @@ class Classes:
         file = self.files[name]
         return file.constants[method] if method in file.constants else self.constant(file.parents[0], method)
 
-    def read_schema(self, text):
-        text = re.sub(r'""".*?"""|"[^"\n]*"|#[^\n]*', "", text, flags=re.S)
-        for name, fields in SCHEMA_TYPE.findall(text):
-            self.fields[name if name in RESOLVERS else None].update(SCHEMA_FIELD.findall(fields))
-
     def descends(self, name, pattern):
         """Whether a parent, or a parent of one as far as the classes are ours, matches."""
         return any(pattern.fullmatch(p) or p in self.files and self.descends(p, pattern)
@@ -200,7 +239,8 @@ class Classes:
             resolved = [kind for kind, resolver in RESOLVERS.items() if self.descends(name, resolver)]
             for method, descriptor, annotations in file.methods:
                 if any(HTTP.fullmatch(a) for a in annotations) or \
-                        grpc and "Lio/grpc/stub/StreamObserver;)" in descriptor:
+                        grpc and "Lio/grpc/stub/StreamObserver;)" in descriptor or \
+                        method in HANDLERS and self.descends(name, HANDLERS[method]):
                     yield name, method, descriptor, False
                     continue
                 # A field "alarm" may be served by alarm() or getAlarm()
@@ -245,7 +285,7 @@ def read_calls(profile, calls):
     for call in data["callCountProfiles"]:
         # "ctx" is the call path, "method:bci<caller:bci<...": the first is the method called
         method = methods.get(int(call["ctx"].split("<", 1)[0].split(":", 1)[0]))
-        if method and call["records"]:
+        if method and call["records"] and call["records"][0]:
             calls[method[0]][method[1]] += call["records"][0]
 
 
@@ -282,6 +322,9 @@ def main():
     parser.add_argument("--extension-jar", action="append", default=[], help="a jar of your own code, may be repeated")
     parser.add_argument("--gaps", action="append", help="known gaps, may be repeated (default: known-gaps.txt here)")
     parser.add_argument("--gate", action="store_true", help="exit with 1 on a name missing without a known reason")
+    parser.add_argument("--other-load", metavar="IPROF", help="how much of the calls in this profile, of a load that was not "
+                        "recorded, the others know")
+    parser.add_argument("--min-known", type=float, default=99.5, help="the percentage of them that is enough (default 99.5)")
     parser.add_argument("--covers", help="only check, instead of the report, that everything these regular expressions, "
                         "separated by spaces, match is covered; for the profile of one scenario")
     args = parser.parse_args()
@@ -300,13 +343,22 @@ def main():
         # The closures of an expression ($_forEach...) run with it
         zones[zone] = args.min_runs, {
             name[len(package):]: sum(count for (method, _), count in calls[name].items() if method in entry)
-            for name in classes.generated if name.startswith(package) and "$" not in name}
+            for name in classes.generated if name.startswith(package) and not re.search(r"[.$]", name[len(package):])}
     entry_points = list(classes.entry_points())
+    for what, found in ("generated rules", classes.generated), ("entry points", entry_points), ("providers", classes.providers):
+        if not found:
+            sys.exit(f"no {what} in the jars of {args.libs}: these are not all the jars of an image")
     called = {(name, (method, descriptor)) for name, method, descriptor, _ in entry_points
               if calls[name][method, descriptor] >= args.min_calls}
 
-    # Runs of the code in each provider's package, without those of a provider's package inside it. Two of one package are
-    # judged together. The providers themselves do not count: every one that is loaded runs
+    def starts(provider):
+        """How often the provider started, or for one that inherits its start(), any that does."""
+        while provider in classes.files and all(method != "start" for method, _, _ in classes.files[provider].methods):
+            provider = classes.files[provider].parents[0]
+        return calls[provider]["start", "()V"]
+
+    # Runs of the code in each provider's package, without those of a provider's package inside it. The providers
+    # themselves do not count: every one that is loaded runs
     packages = {code_of(provider): 0 for provider in classes.providers}
     for name in classes.files:
         package = name.rpartition(".")[0]
@@ -317,24 +369,54 @@ def main():
                 if not method[0].startswith("<"):
                     packages[package] = max(packages[package], count, args.min_runs if (name, method) in called else 0)
 
+    storages = {code_of(provider) + ".": pair.partition("/")[2] for provider, pair in classes.providers.items()
+                if pair.startswith("storage/") and starts(provider)}
+    unused = [code_of(provider) + "." for provider, pair in classes.providers.items()
+              if pair.startswith("storage/") and not starts(provider)]
+    if "elasticsearch" not in storages.values():
+        unused.append("org.apache.skywalking.library.elasticsearch.")
+
     def is_own(name):
         return classes.jar[name] in args.extension_jar
 
+    # Class, method, and how often data went through it
+    pipeline = [
+        (name, method, max((count for part in ([name] if method else [n for n in classes.files if n.split("$")[0] == name])
+                            for (called_method, _), count in calls[part].items()
+                            # What runs per item may be a lambda in the method
+                            if re.fullmatch(rf"(lambda\$)?{method}(\$\d+)?" if method else "[^<].*", called_method)), default=0))
+        for name, file in classes.files.items() if file.concrete and "$" not in name and not name.startswith(tuple(unused))
+        for pattern, method in PIPELINE if pattern.fullmatch(name) or classes.descends(name, pattern)
+        if not method or any(declared == method for declared, _, _ in file.methods)]
     for own in (False, True) if args.extension_jar else (False,):
         prefix = "own " if own else ""
+        zones[prefix + "aggregation and persistence"] = args.min_runs, by_name([
+            (".".join(filter(None, (name.rpartition(".")[2], method))), name, count)
+            for name, method, count in pipeline if is_own(name) == own])
+        for package, storage in storages.items():
+            zones[f"{prefix}queries {storage}"] = 1, by_name([
+                (f"{name.rpartition('.')[2]}.{method}", name, calls[name][method, descriptor])
+                for name, file in classes.files.items() if name.startswith(package) and is_own(name) == own
+                and classes.descends(name, DAO) and not classes.descends(name, BATCH_DAO)
+                for method, descriptor, _ in file.methods])
         for zone, enough, mutations in ("entry points", args.min_calls, False), ("mutations", 1, True):
             zones[prefix + zone] = enough, by_name([
                 (f"{name.rpartition('.')[2]}.{method}", name, calls[name][method, descriptor])
                 for name, method, descriptor, mutation in entry_points if mutation == mutations and is_own(name) == own])
         zones[prefix + "providers"] = args.min_runs, by_name([
-            (pair, provider, packages[code_of(provider)]) for provider, pair in classes.providers.items()
-            if is_own(provider) == own])
+            (pair, provider, packages[code_of(provider)] if starts(provider) else 0)
+            for provider, pair in classes.providers.items() if is_own(provider) == own])
+    zones = {zone: judged for zone, judged in zones.items() if judged[1] or not zone.startswith("own ")}
     if args.covers:
         sys.exit(covers(zones, args.covers.split()))
-    report(zones, known_gaps(args.gaps or [os.path.join(HERE, "known-gaps.txt")]), args.gate)
+    failed = report(zones, known_gaps(args.gaps or [os.path.join(HERE, "known-gaps.txt")]))
     never = [name for name in classes.files if is_own(name) and not calls[name]]
     if never:
         print("\nown classes that never ran, to be judged: " + "".join(f"\n      {name}" for name in sorted(never)))
+    if args.other_load:
+        failed |= other_load(calls, args.other_load, args.min_known, {name for name in classes.files if is_own(name)})
+    if args.gate and failed:
+        sys.exit(1)
 
 
 def covers(zones, patterns):
@@ -350,9 +432,31 @@ def covers(zones, patterns):
     return failed
 
 
-def report(zones, gaps, gate):
+def other_load(calls, profile, enough, own):
+    """Whether the calls of a load that was not recorded went to methods the profiles do not know."""
+    others = collections.defaultdict(collections.Counter)
+    read_calls(profile, others)
+    total = sum(sum(methods.values()) for methods in others.values())
+    if not total:
+        sys.exit(f"cannot read {profile}: it has no calls")
+    # The names of the JVM's own lambda and reflection classes differ from build to build
+    unknown = {(name, method): count for name, methods in others.items() for (method, descriptor), count in methods.items()
+               if (method, descriptor) not in calls[name] and not re.search(r"\$\$Lambda|GeneratedMethodAccessor", name)}
+    known = 100 * (1 - sum(unknown.values()) / total)
+    print(f"\nof the {total / 1e9:.1f} billion calls of {profile}, {known:.2f}% went to methods this knows; the most called "
+          "of the others:")
+    for (name, method), count in sorted(unknown.items(), key=lambda one: -one[1])[:15]:
+        print(f"  {100 * count / total:8.4f}%  {name}.{method}")
+    hot = [f"{name}.{method}" for (name, method), count in unknown.items() if name in own and count >= total / 100_000]
+    if hot:
+        print("own methods with more than one of 100,000 calls that are not known: " + ", ".join(sorted(hot)))
+    return known < enough or bool(hot)
+
+
+def report(zones, gaps):
+    """Prints the zones; whether a name is missing without a reason, or a reason without a missing name."""
     reasons, unexplained, used = collections.defaultdict(list), collections.defaultdict(list), set()
-    print(f"{'zone':<18}{'covered':>9}{'of':>7}{'%':>8}{'known gaps':>12}{'missing':>9}")
+    print(f"{'zone':<32}{'covered':>9}{'of':>7}{'%':>8}{'known gaps':>12}{'missing':>9}")
     for zone, (enough, names) in zones.items():
         missing = [name for name in sorted(names) if names[name] < enough]
         for name in missing:
@@ -360,7 +464,7 @@ def report(zones, gaps, gate):
             used.add(pattern)
             (reasons[reason] if reason else unexplained[zone]).append(name)
         covered = len(names) - len(missing)
-        print(f"{zone:<18}{covered:>9}{len(names):>7}{100.0 * covered / len(names) if names else 100:>7.1f}%"
+        print(f"{zone:<32}{covered:>9}{len(names):>7}{100.0 * covered / len(names) if names else 100:>7.1f}%"
               f"{len(missing) - len(unexplained[zone]):>12}{len(unexplained[zone]):>9}")
 
     if reasons:
@@ -382,8 +486,7 @@ def report(zones, gaps, gate):
              and any(pattern.fullmatch(name) for _, names in zones.values() for name in names)]
     for pattern in stale:
         print(f"\nknown gap that is covered, to be removed: {pattern}")
-    if gate and (stale or any(unexplained.values())):
-        sys.exit(1)
+    return bool(stale) or any(unexplained.values())
 
 
 if __name__ == "__main__":

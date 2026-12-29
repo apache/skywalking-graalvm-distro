@@ -19,7 +19,10 @@
 package org.apache.skywalking.oap.server.graalvm.profile;
 
 import io.grpc.stub.StreamObserver;
+import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.SplittableRandom;
 import org.apache.skywalking.apm.network.common.v3.CPU;
 import org.apache.skywalking.apm.network.common.v3.KeyStringValuePair;
@@ -232,16 +235,26 @@ final class NativeAgents implements Traffic {
 
     JVMMetricCollection jvm(final int instance) {
         final long used = 200_000_000L + random.nextInt(800_000_000);
+        // One service in four runs on ZGC, which has one pool and no generations
+        final boolean zgc = instance / INSTANCES % 4 == 3;
+        final Map<PoolType, Long> pools = new EnumMap<>(Map.of(
+            PoolType.METASPACE_USAGE, 90_000_000L, PoolType.COMPRESSED_CLASS_SPACE_USAGE, 11_000_000L,
+            PoolType.CODEHEAP_NON_NMETHODS_USAGE, 1_500_000L, PoolType.CODEHEAP_PROFILED_NMETHODS_USAGE, 25_000_000L,
+            PoolType.CODEHEAP_NON_PROFILED_NMETHODS_USAGE, 14_000_000L));
+        pools.putAll(zgc ? Map.of(PoolType.ZHEAP_USAGE, used)
+                         : Map.of(PoolType.NEWGEN_USAGE, used / 2, PoolType.OLDGEN_USAGE, used / 2));
+        final List<MemoryPool> memoryPools = new ArrayList<>();
+        pools.forEach((type, bytes) -> memoryPools.add(
+            MemoryPool.newBuilder().setType(type).setMax(1L << 31).setUsed(bytes).build()));
+        final GC.Builder gc = GC.newBuilder().setCount(random.nextInt(3)).setTime(random.nextInt(40));
         return JVMMetricCollection.newBuilder().setService(service(instance)).setServiceInstance(instance(instance))
             .addMetrics(JVMMetric.newBuilder().setTime(System.currentTimeMillis())
                 .setCpu(CPU.newBuilder().setUsagePercent(random.nextDouble() * 60))
                 .addMemory(Memory.newBuilder().setIsHeap(true).setMax(2L << 30).setUsed(used).setCommitted(2L << 30))
                 .addMemory(Memory.newBuilder().setMax(-1).setUsed(120_000_000).setCommitted(150_000_000))
-                .addMemoryPool(MemoryPool.newBuilder().setType(PoolType.NEWGEN_USAGE).setMax(1L << 30).setUsed(used / 2))
-                .addMemoryPool(MemoryPool.newBuilder().setType(PoolType.OLDGEN_USAGE).setMax(1L << 30).setUsed(used / 2))
-                .addMemoryPool(MemoryPool.newBuilder().setType(PoolType.METASPACE_USAGE).setMax(1L << 28).setUsed(90_000_000))
-                .addGc(GC.newBuilder().setPhase(GCPhase.NEW).setCount(random.nextInt(3)).setTime(random.nextInt(40)))
-                .addGc(GC.newBuilder().setPhase(GCPhase.OLD))
+                .addAllMemoryPool(memoryPools)
+                .addAllGc(zgc ? List.of(gc.setPhase(GCPhase.NORMAL).build())
+                              : List.of(gc.setPhase(GCPhase.NEW).build(), GC.newBuilder().setPhase(GCPhase.OLD).build()))
                 .setThread(Thread.newBuilder().setLiveCount(200).setDaemonCount(180).setPeakCount(240)
                                  .setRunnableStateThreadCount(20).setWaitingStateThreadCount(120)
                                  .setTimedWaitingStateThreadCount(60))

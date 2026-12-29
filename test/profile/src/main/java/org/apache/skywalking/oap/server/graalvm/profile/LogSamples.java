@@ -44,7 +44,8 @@ import org.apache.skywalking.apm.network.logging.v3.TraceContext;
 
 /**
  * The log samples of upstream's LAL tests, and those under {@code cases/lal} for the rules upstream has no sample of,
- * in the same format. A sample with {@code source-attributes} is of a rule over OTLP logs and goes through that
+ * in the same format: {@code <file>.data.yaml} has those of the rules in {@code lal/<file>.yaml}, by the rule's name. They
+ * are sent as far as the image has the rule, with the layer it was compiled with. A sample with {@code source-attributes} is of a rule over OTLP logs and goes through that
  * receiver, the others through the log report service. Samples with an {@code extra-log} are access logs, which
  * {@link AccessLogs} sends.
  */
@@ -67,30 +68,35 @@ final class LogSamples implements Traffic {
 
     LogSamples(final Oap oap, final Path skywalking, final Path rules, final Path cases) throws IOException {
         this.oap = oap;
-        final Map<String, String> shippedLayers = new LinkedHashMap<>();
-        for (final Path file : Samples.files(rules.resolve("lal"), "")) {
-            shippedLayers.putAll(layers(file));
-        }
         final List<Path> files = new ArrayList<>(Samples.files(skywalking.resolve(
             "oap-server/analyzer/log-analyzer/src/test/resources/scripts/lal/test-lal/oap-cases"), ".data.yaml"));
         files.addAll(Samples.files(cases.resolve("lal"), ".data.yaml"));
         for (final Path file : files) {
-            // Two files have a rule of the same name; the copy of the rule next to a sample tells which is meant
-            final Path rule = file.resolveSibling(file.getFileName().toString().replace(".data.yaml", ".yaml"));
-            final Map<String, String> layers = Files.exists(rule) ? layers(rule) : shippedLayers;
+            final String rulesFile = file.getFileName().toString().replace(".data.yaml", ".yaml");
+            final Map<String, String> layers = layers(rules.resolve("lal").resolve(rulesFile));
             for (final Map.Entry<String, Object> byRule : Samples.yaml(file).entrySet()) {
+                if (!layers.containsKey(byRule.getKey())) {
+                    System.out.printf("no sample sent for %s of lal/%s: the image has no such rule%n", byRule.getKey(), rulesFile);
+                    continue;
+                }
                 for (final Object input : Samples.list(byRule.getValue())) {
                     final Map<String, Object> one = Samples.map(input);
                     if (!one.containsKey("extra-log")) {
-                        samples.add(read(byRule.getKey(), layers.getOrDefault(byRule.getKey(), "auto"), one));
+                        samples.add(read(byRule.getKey(), layers.get(byRule.getKey()), one));
                     }
                 }
             }
         }
     }
 
+    /**
+     * @return the layer of every rule in the file, none without the file
+     */
     private static Map<String, String> layers(final Path rules) throws IOException {
         final Map<String, String> layers = new LinkedHashMap<>();
+        if (!Files.exists(rules)) {
+            return layers;
+        }
         for (final Object rule : Samples.list(Samples.yaml(rules).get("rules"))) {
             final Map<String, Object> one = Samples.map(rule);
             layers.put(Samples.text(one.get("name")), Samples.text(one.get("layer")));

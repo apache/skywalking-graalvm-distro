@@ -15,7 +15,7 @@ Antigravity) read skills from, so a new skill needs no link of its own. Edit ski
 - `oap-graalvm-server/` — GraalVM-ready OAP server module (JVM distro) with same-FQCN replacement classes and comprehensive test suites.
 - `oap-graalvm-native/` — Native image module: `native-maven-plugin` configuration, native-specific `log4j2.xml`, `log4j2-reflect-config.json`, and native distribution assembly.
 - `docker/` — `Dockerfile.native` (runtime image) and `docker-compose.yml` (BanyanDB + OAP native).
-- `test/profile/` — Records the profile (`.iprof`) a native image is optimized with: the scenarios, the traffic generator (a Maven module of its own, not in the build), `record.sh`, `coverage.py`, `registry.sh`. A new rule, receiver or query API needs a case there: `coverage.py --gate` names what has none, and a profile is recorded before an optimized image is built or a profile published. See docs/native-profile.md and the `record-native-profile` skill.
+- `test/profile/` — Records the profile (`.iprof`) a native image is optimized with: the scenarios, the traffic generator (a Maven module of its own, not in the build), `record.sh`, `coverage.py`, `registry.sh`. A new rule, receiver or query API needs a case there: `coverage.py --gate` names what has none, and a profile is recorded before an optimized image is built or a profile published. `make test-profile` tests these tools. See docs/native-profile.md and the `record-native-profile` skill.
 - `docs/` — User-facing docs (quick-start, features, FAQ, configuration) and `docs/internals/` for build-time immigration details.
 - Root-level Maven + Makefile — Orchestrates building on top of the submodule.
 

@@ -20,12 +20,15 @@ package org.apache.skywalking.oap.server.graalvm.profile;
 
 import com.google.protobuf.util.JsonFormat;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Future;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.apache.skywalking.apm.network.language.agent.v3.Label;
@@ -45,6 +48,7 @@ final class KafkaAgents implements Traffic {
     private final KafkaProducer<String, byte[]> producer;
     private final NativeAgents agents;
     private final OtlpTraces zipkin;
+    private final List<Future<RecordMetadata>> sent = new ArrayList<>();
 
     KafkaAgents(final String servers, final Oap oap, final OtlpTraces zipkin) {
         final Map<String, Object> config = new HashMap<>();
@@ -90,12 +94,20 @@ final class KafkaAgents implements Traffic {
             .setStack(ThreadStack.newBuilder().addCodeSignatures("com.example.api.ItemController.get:42")).build()
             .toByteArray());
         send("zipkin", "spans", zipkin.zipkinJson(round));
-        // Fails the round when the broker does not take the records
         producer.flush();
-        return TRACES * 5 + 6;
+        final int records = sent.size();
+        try {
+            for (final Future<RecordMetadata> record : sent) {
+                // Fails the round when the broker did not take it: flush() only waits
+                record.get();
+            }
+        } finally {
+            sent.clear();
+        }
+        return records;
     }
 
     private void send(final String topic, final String key, final byte[] value) {
-        producer.send(new ProducerRecord<>(topic, key, value));
+        sent.add(producer.send(new ProducerRecord<>(topic, key, value)));
     }
 }

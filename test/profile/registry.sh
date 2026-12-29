@@ -19,6 +19,8 @@
 #
 #   registry.sh pull <dir> [tag]     fetch and unpack a profile (default: latest), print and record what it resolved
 #   registry.sh push <dir>           push <dir>/oap.iprof.zst straight to the registry (needs write access to it)
+#   registry.sh check <dir> [<sha256 of the .zst> <sha256 of the .properties>]
+#                                    whether a push would take it, and whether the files are the ones with these digests
 #   registry.sh names <file>...      what builds record of profiles: where each was pulled from, or its digest
 #   registry.sh publish <dir>        apache/skywalking-graalvm-distro only: hand the profile to its workflow, which may
 #                                    push, through a draft release
@@ -27,6 +29,7 @@
 #
 # PROFILE_REPOSITORY names another registry and repository; localhost is spoken to over plain HTTP.
 # REGISTRY_USER and REGISTRY_TOKEN log in, for a push or a private package; a public one is pulled without.
+# ALLOW_DIRTY=1 pushes a profile of uncommitted changes, or one that does not name its commit, to a registry of your own.
 # PROFILE_SOURCE is the URL of the repository a pushed profile is of, which GHCR links the package to.
 set -euo pipefail
 
@@ -62,31 +65,63 @@ digest() { (sha256sum "$1" 2>/dev/null || shasum -a 256 "$1") | cut -d' ' -f1; }
 
 property() { sed -n "s/^$2=//p" "$1" | head -1; }
 
-# The authorization header of a registry that asks for one, by the token endpoint its 401 names
-# Never empty: bash 3.2, the one of macOS, takes an empty array for an unset variable
-AUTH=(-H "User-Agent: registry.sh")
+# A line of the file curl reads the login from, so that no list of processes shows it
+curl_config() { printf '%s = "%s"\n' "$1" "$(sed 's/[\"]/\\&/g' <<<"$2")"; }
+
+# Prints the HTTP status. The other arguments are curl's
+status_of() {
+    curl -sS -K "$WORK/login" -w '%{http_code}' "$@" || fail "$REGISTRY does not answer"
+}
+
+# Fails unless the registry answers with this status. Arguments: the status, what it was asked for, curl's
+expect() {
+    local expected=$1 what=$2 status
+    shift 2
+    status=$(status_of "$@")
+    case $status in
+        "$expected") ;;
+        401 | 403) fail "cannot $what: $REGISTRY refuses it (HTTP $status). REGISTRY_USER and REGISTRY_TOKEN have to log in" ;;
+        *) fail "cannot $what: $REGISTRY answers HTTP $status" ;;
+    esac
+}
+
+# Makes WORK, and in it the login the registry asks for: its answer to the request itself tells how, Basic or by the
+# token endpoint it names. Arguments: what to do, that request
 login() {
-    local challenge realm service token credentials=("${AUTH[@]}")
-    challenge=$(curl -sS -o /dev/null -D - "${API%"/$NAME"}/" | tr -d '\r' | grep -i '^www-authenticate:' || true)
+    local action=$1 challenge realm service token credentials
+    shift
+    WORK=$(mktemp -d)
+    curl_config user-agent registry.sh >"$WORK/login"
+    status_of -o /dev/null -D "$WORK/headers" "$@" >/dev/null
+    challenge=$(tr -d '\r' <"$WORK/headers" | sed -n 's/^[Ww][Ww][Ww]-[Aa]uthenticate: *//p')
     [ -n "$challenge" ] || return 0
-    realm=$(sed -n 's/.*realm="\([^"]*\)".*/\1/p' <<<"$challenge")
-    service=$(sed -n 's/.*service="\([^"]*\)".*/\1/p' <<<"$challenge")
-    [ -z "${REGISTRY_TOKEN:-}" ] || credentials+=(-u "${REGISTRY_USER:-token}:$REGISTRY_TOKEN")
-    token=$(curl -fsS "${credentials[@]}" -G "$realm" --data-urlencode "service=$service" \
-        --data-urlencode "scope=repository:$NAME:$1" |
-        python3 -c 'import json, sys; t = json.load(sys.stdin); print(t.get("token") or t["access_token"])' 2>/dev/null) ||
-        fail "no token for $1 on $REPOSITORY: it does not exist, or REGISTRY_USER and REGISTRY_TOKEN have to log in"
-    AUTH+=(-H "Authorization: Bearer $token")
+    cp "$WORK/login" "$WORK/credentials"
+    credentials="${REGISTRY_USER:-token}:${REGISTRY_TOKEN:-}"
+    [ -z "${REGISTRY_TOKEN:-}" ] || curl_config user "$credentials" >>"$WORK/credentials"
+    case $challenge in
+        *[Bb][Ee][Aa][Rr][Ee][Rr]\ *)
+            realm=$(sed -n 's/.*realm="\([^"]*\)".*/\1/p' <<<"$challenge" | head -1)
+            service=$(sed -n 's/.*service="\([^"]*\)".*/\1/p' <<<"$challenge" | head -1)
+            token=$(curl -fsS -K "$WORK/credentials" -G "$realm" ${service:+--data-urlencode "service=$service"} \
+                --data-urlencode "scope=repository:$NAME:$action" |
+                python3 -c 'import json, sys; t = json.load(sys.stdin); print(t.get("token") or t["access_token"])' 2>/dev/null) ||
+                fail "no token for $action on $REPOSITORY: it does not exist, or REGISTRY_USER and REGISTRY_TOKEN have to log in"
+            curl_config header "Authorization: Bearer $token" >>"$WORK/login"
+            ;;
+        *[Bb][Aa][Ss][Ii][Cc]*)
+            [ -n "${REGISTRY_TOKEN:-}" ] || fail "$REGISTRY asks for a login: REGISTRY_USER and REGISTRY_TOKEN"
+            mv "$WORK/credentials" "$WORK/login"
+            ;;
+        *) fail "$REGISTRY asks for a login this does not know: $challenge" ;;
+    esac
 }
 
 pull() {
     local dir=$1 tag=${2:-latest} manifest found blob timestamp sha
     mkdir -p "$dir"
-    WORK=$(mktemp -d)
-    login pull
+    login pull -H "Accept: $MANIFEST_TYPE" "$API/manifests/$tag"
     manifest=$WORK/manifest.json
-    curl -fsSL "${AUTH[@]}" -H "Accept: $MANIFEST_TYPE" -o "$manifest" "$API/manifests/$tag" ||
-        fail "no profile $REPOSITORY:$tag"
+    expect 200 "find $REPOSITORY:$tag" -L -H "Accept: $MANIFEST_TYPE" -o "$manifest" "$API/manifests/$tag"
     # What the tag stands for right now; a build that names this timestamp gets the same profile again
     found=$(python3 - "$manifest" "$ANNOTATIONS" "$LAYER_TYPE" 2>/dev/null <<'PY'
 import json, sys
@@ -97,7 +132,7 @@ PY
     ) || fail "$REPOSITORY:$tag is not a native profile"
     read -r timestamp blob <<<"$found"
     [[ $timestamp =~ $TIMESTAMP && $blob =~ ^sha256:[0-9a-f]{64}$ ]] || fail "$REPOSITORY:$tag is not a native profile"
-    curl -fsSL "${AUTH[@]}" -o "$WORK/oap.iprof.zst" "$API/blobs/$blob"
+    expect 200 "fetch $blob" -L -o "$WORK/oap.iprof.zst" "$API/blobs/$blob"
     sha=$(digest "$WORK/oap.iprof.zst")
     [ "sha256:$sha" = "$blob" ] || fail "the profile does not match $blob"
     zstd -q -d -f "$WORK/oap.iprof.zst" -o "$dir/oap.iprof"
@@ -106,6 +141,8 @@ PY
     sha=$(digest "$manifest")
     {
         echo "reference=$REPOSITORY:$timestamp@sha256:$sha"
+        # What the reference is of: `names` believes it only for this file
+        echo "unpacked=sha256:$(digest "$dir/oap.iprof")"
         python3 - "$manifest" "$ANNOTATIONS." <<'PY'
 import json, sys
 for key, value in sorted(json.load(open(sys.argv[1]))["annotations"].items()):
@@ -120,11 +157,9 @@ PY
 upload() {
     local file=$1 sha location
     sha=sha256:$(digest "$file")
-    if curl -fsSI "${AUTH[@]}" -o /dev/null "$API/blobs/$sha" 2>/dev/null; then
-        return 0
-    fi
-    location=$(curl -fsS "${AUTH[@]}" -X POST -H 'Content-Length: 0' -D - -o /dev/null "$API/blobs/uploads/" |
-        tr -d '\r' | sed -n 's/^[Ll]ocation: //p')
+    [ "$(status_of -I -o /dev/null "$API/blobs/$sha")" != 200 ] || return 0
+    expect 202 "start an upload" -X POST -H 'Content-Length: 0' -D "$WORK/headers" -o /dev/null "$API/blobs/uploads/"
+    location=$(tr -d '\r' <"$WORK/headers" | sed -n 's/^[Ll]ocation: //p')
     [ -n "$location" ] || fail "the registry gave no upload location"
     case $location in
         /*) location=${API%%/v2/*}$location ;;
@@ -133,37 +168,66 @@ upload() {
         *\?*) location="$location&digest=$sha" ;;
         *) location="$location?digest=$sha" ;;
     esac
-    curl -fsS "${AUTH[@]}" -X PUT -H 'Content-Type: application/octet-stream' --data-binary @"$file" -o /dev/null \
-        "$location"
+    expect 201 "upload $(basename "$file")" -X PUT -H 'Content-Type: application/octet-stream' --data-binary @"$file" \
+        -o /dev/null "$location"
+    expect 200 "find $sha again" -I -o /dev/null "$API/blobs/$sha"
 }
 
+# The digest of what a tag stands for, nothing when there is no such tag
+tagged() {
+    local status
+    status=$(status_of -H "Accept: $MANIFEST_TYPE" -o "$WORK/tagged" "$API/manifests/$1")
+    case $status in
+        200) echo "sha256:$(digest "$WORK/tagged")" ;;
+        404) ;;
+        *) fail "cannot read $REPOSITORY:$1: $REGISTRY answers HTTP $status" ;;
+    esac
+}
+
+# What a push takes, for `push`, `publish` and the workflow alike
 check() {
-    local dir=$1
-    [ -f "$dir/oap.iprof.zst" ] && [ -f "$dir/oap.iprof.properties" ] ||
-        fail "$dir has no oap.iprof.zst and oap.iprof.properties: record a profile first (make record-profile)"
-    [[ $(property "$dir/oap.iprof.properties" timestamp) =~ $TIMESTAMP ]] || fail "the profile has no timestamp"
-    # No pipe into head or grep -q: under pipefail, zstd stopped early would look like a broken file
-    [ "$(zstd -q -d -c "$dir/oap.iprof.zst" | python3 -c '
+    local zst=$1/oap.iprof.zst properties=$1/oap.iprof.properties line timestamp commit
+    [ -f "$zst" ] && [ -f "$properties" ] ||
+        fail "$1 has no oap.iprof.zst and oap.iprof.properties: record a profile first (make record-profile)"
+    [ -z "${2:-}" ] || [ "$(digest "$zst")" = "$2" ] || fail "$zst has not the digest $2"
+    [ -z "${3:-}" ] || [ "$(digest "$properties")" = "$3" ] || fail "$properties has not the digest $3"
+    line=$(awk -F= '!bad && (!/^[a-z]+=./ || seen[$1]++) {bad = NR ": " $0} END {print bad}' "$properties")
+    [ -z "$line" ] || fail "$properties is not made of key=value lines with a key once each, see line $line"
+    timestamp=$(property "$properties" timestamp)
+    [[ $timestamp =~ $TIMESTAMP ]] && created "$timestamp" >/dev/null 2>&1 ||
+        fail "$properties has no timestamp of a recording, such as 20261229T013000Z"
+    commit=$(property "$properties" commit)
+    [[ $commit =~ ^[0-9a-f]{40}$ ]] || { [ "${ALLOW_DIRTY:-}" = 1 ] && [ "$REPOSITORY" != "$OURS" ]; } ||
+        fail "the profile was recorded from uncommitted changes, or does not say from which commit (commit=$commit)"
+    zstd -q -d -c "$zst" | python3 -c '
 import json, sys
-print("callCountProfiles" in json.load(sys.stdin))')" = True ] || fail "$dir/oap.iprof.zst is not a profile"
+profile = json.load(sys.stdin)
+sys.exit(not all(profile[key] for key in ("types", "methods", "callCountProfiles")))' 2>/dev/null ||
+        fail "$zst is not a whole profile"
+    echo "$zst: the profile of $timestamp, recorded from ${commit:-an unknown commit}"
+}
+
+created() {
+    python3 -c 'import datetime, sys
+print(datetime.datetime.strptime(sys.argv[1], "%Y%m%dT%H%M%SZ").strftime("%Y-%m-%dT%H:%M:%SZ"))' "$1"
 }
 
 push() {
-    local dir=$1 timestamp tag sha
+    local dir=$1 timestamp tag sha now
     check "$dir"
     timestamp=$(property "$dir/oap.iprof.properties" timestamp)
-    WORK=$(mktemp -d)
-    login pull,push
+    login pull,push -X POST -H 'Content-Length: 0' "$API/blobs/uploads/"
     printf '{}' >"$WORK/config.json"
     upload "$WORK/config.json"
     upload "$dir/oap.iprof.zst"
-    python3 - "$dir" "$ANNOTATIONS" "$ARTIFACT_TYPE" "$LAYER_TYPE" "$MANIFEST_TYPE" "$SOURCE" >"$WORK/manifest.json" <<'PY'
-import datetime, hashlib, json, os, sys
-directory, prefix, artifact_type, layer_type, manifest_type, source = sys.argv[1:]
+    python3 - "$dir" "$ANNOTATIONS" "$ARTIFACT_TYPE" "$LAYER_TYPE" "$MANIFEST_TYPE" "$SOURCE" "$(created "$timestamp")" \
+        >"$WORK/manifest.json" <<'PY'
+import hashlib, json, os, sys
+directory, prefix, artifact_type, layer_type, manifest_type, source, created = sys.argv[1:]
 layer = os.path.join(directory, "oap.iprof.zst")
+# Without what a pull added
 recorded = dict(line.rstrip("\n").split("=", 1) for line in open(os.path.join(directory, "oap.iprof.properties"))
-                if "=" in line and not line.startswith("reference="))
-created = datetime.datetime.strptime(recorded["timestamp"], "%Y%m%dT%H%M%SZ").strftime("%Y-%m-%dT%H:%M:%SZ")
+                if not line.startswith(("reference=", "unpacked=")))
 annotations = {prefix + "." + key: value for key, value in recorded.items()}
 annotations["org.opencontainers.image.created"] = created
 if source:
@@ -178,47 +242,56 @@ print(json.dumps({
                 "annotations": {"org.opencontainers.image.title": "oap.iprof.zst"}}],
     "annotations": annotations}, indent=2, sort_keys=True))
 PY
-    sha=$(digest "$WORK/manifest.json")
+    sha=sha256:$(digest "$WORK/manifest.json")
+    # Builds name a timestamp to repeat an earlier one, so it stays what it is; a push that broke off may be repeated
+    now=$(tagged "$timestamp")
+    [ -z "$now" ] || [ "$now" = "$sha" ] || fail "$REPOSITORY:$timestamp is another profile already, $now"
     # `latest` last: it never names a profile whose own tag is missing
     for tag in "$timestamp" latest; do
-        curl -fsS "${AUTH[@]}" -X PUT -H "Content-Type: $MANIFEST_TYPE" --data-binary @"$WORK/manifest.json" \
-            -o /dev/null "$API/manifests/$tag"
-        echo "pushed $REPOSITORY:$tag@sha256:$sha"
+        [ "$now" = "$sha" ] && [ "$tag" != latest ] ||
+            expect 201 "tag $tag" -X PUT -H "Content-Type: $MANIFEST_TYPE" --data-binary @"$WORK/manifest.json" \
+                -o /dev/null "$API/manifests/$tag"
+        now=$(tagged "$tag")
+        [ "$now" = "$sha" ] || fail "$REPOSITORY:$tag is ${now:-missing} after the push, not $sha"
+        echo "pushed $REPOSITORY:$tag@$sha"
     done
 }
 
 publish() {
-    local dir=$1 release sha
+    local dir=$1 release sha properties_sha
+    [ "$REPOSITORY" = "$OURS" ] || fail "publish is for $OURS: push to $REPOSITORY"
     check "$dir"
-    [[ $(property "$dir/oap.iprof.properties" commit) =~ ^[0-9a-f]{40}$ ]] ||
-        fail "the profile was recorded from uncommitted changes, or does not say from which commit"
     release=$ARTIFACT-$(property "$dir/oap.iprof.properties" timestamp)
     sha=$(digest "$dir/oap.iprof.zst")
+    properties_sha=$(digest "$dir/oap.iprof.properties")
     # A draft is seen only by those who can write to the repository, and makes no git tag
     gh release create "$release" --repo "$GITHUB_REPO" --draft --title "$release" \
         --notes "Handed to the workflow $WORKFLOW, which deletes this draft." \
         "$dir/oap.iprof.zst" "$dir/oap.iprof.properties"
     gh workflow run "$WORKFLOW" --repo "$GITHUB_REPO" \
-        -f release="$release" -f sha256="$sha"
+        -f release="$release" -f sha256="$sha" -f properties_sha256="$properties_sha"
     echo "the workflow pushes it: gh run list --repo $GITHUB_REPO --workflow $WORKFLOW"
 }
 
 # What builds record of these profiles: where each was fetched from, or its digest
 names() {
-    local file name all=
+    local file sha name all=
     for file in "$@"; do
+        sha=sha256:$(digest "$file")
         name=
-        [ ! -f "$file.properties" ] || name=$(property "$file.properties" reference)
-        [ -n "$name" ] || name=local@sha256:$(digest "$file")
+        # Another profile may lie there by now
+        [ ! -f "$file.properties" ] || [ "$(property "$file.properties" unpacked)" != "$sha" ] ||
+            name=$(property "$file.properties" reference)
+        [ -n "$name" ] || name=local@$sha
         all=${all:+$all,}$name
     done
     echo "$all"
 }
 
-[ $# -ge 2 ] || fail "usage: registry.sh pull <dir> [tag] | push <dir> | publish <dir> | names <file>..."
+[ $# -ge 2 ] || fail "usage: registry.sh pull <dir> [tag] | check <dir> | push <dir> | publish <dir> | names <file>..."
 command=$1
 shift
 case $command in
-    pull | push | publish | names) "$command" "$@" ;;
+    pull | check | push | publish | names) "$command" "$@" ;;
     *) fail "unknown command $command" ;;
 esac

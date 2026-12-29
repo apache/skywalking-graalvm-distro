@@ -24,22 +24,30 @@ import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
 import java.util.TreeMap;
-import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.LongAdder;
 
 /**
  * The load of one scenario: the kinds of traffic it selects, data first, then queries while the data keeps coming. It
- * prints what was sent and what failed, and exits with 1 when a kind mostly failed, as its part of the profile would be
- * missing.
+ * prints what was sent and what failed, and exits with 1 when a kind never ran, or half of its rounds or calls did not
+ * succeed, or none of its queries answered: its part of the profile would be missing.
  *
  * <p>Environment: {@code TRAFFIC} (names separated by spaces, {@code name*2} for twice the rate and {@code name*0.1} for a
  * tenth), {@code OAP_HOST}, {@code DURATION} and {@code QUERIES_AFTER} in seconds, {@code SKYWALKING} (the submodule),
- * {@code RULES} (the rule files of the image), {@code CASES} and {@code KAFKA} (the broker of the Kafka traffic).
+ * {@code RULES} (the rule files of the image), {@code CASES}, {@code KAFKA} (the broker of the Kafka traffic) and
+ * {@code ALL_ANSWER} ({@code true} to exit with 1 when a single query never answered too).
  */
 public final class ProfileTraffic {
+    /**
+     * Makes one kind of traffic for the OAP that counts its calls.
+     */
+    private interface Kind {
+        Traffic of(Oap oap) throws Exception;
+    }
+
     private static final class Counter {
         private final Traffic traffic;
+        private final Oap oap;
         private final long periodNanos;
         private final LongAdder sent = new LongAdder();
         private final LongAdder rounds = new LongAdder();
@@ -47,9 +55,15 @@ public final class ProfileTraffic {
         private final LongAdder millis = new LongAdder();
         private volatile String error = "";
 
-        private Counter(final Traffic traffic, final double rate) {
+        private Counter(final Traffic traffic, final Oap oap, final double rate) {
             this.traffic = traffic;
+            this.oap = oap;
             periodNanos = (long) (TimeUnit.MILLISECONDS.toNanos(traffic.periodMillis()) / rate);
+        }
+
+        private boolean failed() {
+            return rounds.sum() == 0 || failed.sum() * 2 > rounds.sum() || oap.succeeded.sum() * 2 < oap.calls.sum()
+                || traffic instanceof Queries && ((Queries) traffic).answers().none();
         }
     }
 
@@ -67,63 +81,66 @@ public final class ProfileTraffic {
         System.exit(new ProfileTraffic().run() ? 0 : 1);
     }
 
-    private Map<String, Callable<Traffic>> data() {
-        final Map<String, Callable<Traffic>> data = new TreeMap<>();
-        data.put("agents", () -> new NativeAgents(oap));
-        data.put("agent-polls", () -> new AgentPolls(oap));
-        data.put("agent-reporters", () -> new AgentReporters(
-            oap, traces("", OtlpTraces.Form.ANALYZED), metrics("", "otel-rules"), skywalking));
-        data.put("kafka-agents", () -> new KafkaAgents(env("KAFKA", "kafka:9092"), oap, traces("", OtlpTraces.Form.ZIPKIN)));
-        data.put("ebpf-agents", () -> new EbpfAgents(oap));
-        data.put("browsers", () -> new BrowsersAndEvents(oap));
-        data.put("envoy-logs", () -> new AccessLogs(oap));
-        data.put("kubernetes-logs", () -> new KubernetesAccessLogs(oap));
-        data.put("logs", () -> new LogSamples(oap, skywalking, rules, cases));
-        data.put("analyzed-traces", () -> traces("analyzed-traces", OtlpTraces.Form.ANALYZED));
-        data.put("stored-traces", () -> traces("stored-traces", OtlpTraces.Form.STORED));
-        data.put("zipkin-traces", () -> traces("zipkin-traces", OtlpTraces.Form.ZIPKIN));
+    private Map<String, Kind> data() {
+        final Map<String, Kind> data = new TreeMap<>();
+        data.put("agents", NativeAgents::new);
+        data.put("agent-polls", AgentPolls::new);
+        data.put("agent-reporters", to -> new AgentReporters(
+            to, traces("", OtlpTraces.Form.ANALYZED, to), metrics("", "otel-rules", to), skywalking));
+        data.put("kafka-agents", to -> new KafkaAgents(
+            env("KAFKA", "kafka:9092"), to, traces("", OtlpTraces.Form.ZIPKIN, to)));
+        data.put("ebpf-agents", EbpfAgents::new);
+        data.put("profiling-tasks", ProfilingTasks::new);
+        data.put("browsers", BrowsersAndEvents::new);
+        data.put("envoy-logs", AccessLogs::new);
+        data.put("kubernetes-logs", KubernetesAccessLogs::new);
+        data.put("logs", to -> new LogSamples(to, skywalking, rules, cases));
+        Map.of("analyzed-traces", OtlpTraces.Form.ANALYZED, "stored-traces", OtlpTraces.Form.STORED,
+               "zipkin-traces", OtlpTraces.Form.ZIPKIN)
+           .forEach((name, form) -> data.put(name, to -> traces(name, form, to)));
         Map.of("otlp-metrics", "otel-rules", "agent-meters", "meter-analyzer-config", "envoy-metrics", "envoy-metrics-rules",
                "telegraf-metrics", "telegraf-rules", "zabbix-metrics", "zabbix-rules")
-           .forEach((name, catalog) -> data.put(name, () -> metrics(name, catalog)));
-        ServiceLoader.load(Traffic.class).forEach(traffic -> data.put(traffic.name(), () -> traffic));
+           .forEach((name, catalog) -> data.put(name, to -> metrics(name, catalog, to)));
+        ServiceLoader.load(Traffic.class).forEach(traffic -> data.put(traffic.name(), to -> traffic));
         return data;
     }
 
-    private Map<String, Callable<Traffic>> queries() throws Exception {
-        final Map<String, Callable<Traffic>> queries = new TreeMap<>();
-        queries.put("graphql", () -> new GraphqlQueries(oap, names));
+    private Map<String, Kind> queries() throws Exception {
+        final Map<String, Kind> queries = new TreeMap<>();
+        queries.put("graphql", to -> new GraphqlQueries(to, names));
         for (final Path file : Samples.files(cases.resolve("queries"), ".yaml")) {
-            queries.put(file.getFileName().toString().replace(".yaml", ""), () -> new HttpQueries(oap, names, file));
+            queries.put(file.getFileName().toString().replace(".yaml", ""), to -> new HttpQueries(to, names, file));
         }
         return queries;
     }
 
-    private OtlpTraces traces(final String name, final OtlpTraces.Form form) throws Exception {
-        return new OtlpTraces(name, form, oap, skywalking, cases);
+    private OtlpTraces traces(final String name, final OtlpTraces.Form form, final Oap to) throws Exception {
+        return new OtlpTraces(name, form, to, skywalking, cases);
     }
 
-    private MetricSamples metrics(final String name, final String catalog) throws Exception {
-        return new MetricSamples(name, catalog, oap, skywalking, rules, cases);
+    private MetricSamples metrics(final String name, final String catalog, final Oap to) throws Exception {
+        return new MetricSamples(name, catalog, to, skywalking, rules, cases);
     }
 
     private boolean run() throws Exception {
         final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(Long.parseLong(env("DURATION", "300")));
-        final Map<String, Callable<Traffic>> data = data();
-        final Map<String, Callable<Traffic>> queries = queries();
+        final Map<String, Kind> data = data();
+        final Map<String, Kind> queries = queries();
         final List<Counter> senders = new ArrayList<>();
         final List<Counter> askers = new ArrayList<>();
         for (final String selected : env("TRAFFIC", "").trim().split("\\s+")) {
             final String[] nameAndRate = selected.split("\\*", 2);
-            final Callable<Traffic> traffic = data.getOrDefault(nameAndRate[0], queries.get(nameAndRate[0]));
+            final Kind traffic = data.getOrDefault(nameAndRate[0], queries.get(nameAndRate[0]));
             if (traffic == null) {
                 System.err.println("TRAFFIC names \"" + nameAndRate[0] + "\", there are " + data.keySet() + " and the queries "
                                        + queries.keySet());
                 return false;
             }
-            final Traffic one = traffic.call();
-            one.connect(oap);
+            final Oap counted = oap.counted();
+            final Traffic one = traffic.of(counted);
+            one.connect(counted);
             (data.containsKey(nameAndRate[0]) ? senders : askers)
-                .add(new Counter(one, nameAndRate.length > 1 ? Double.parseDouble(nameAndRate[1]) : 1));
+                .add(new Counter(one, counted, nameAndRate.length > 1 ? Double.parseDouble(nameAndRate[1]) : 1));
         }
 
         final List<Thread> threads = new ArrayList<>();
@@ -138,7 +155,7 @@ public final class ProfileTraffic {
                 System.err.println("The OAP lists no service to ask for");
                 return false;
             }
-            askers.add(0, new Counter(names, 1));
+            askers.add(0, new Counter(names, oap, 1));
         }
         for (final Counter asker : askers) {
             threads.add(start(asker, end));
@@ -146,37 +163,46 @@ public final class ProfileTraffic {
         for (final Thread thread : threads) {
             thread.join();
         }
-
-        boolean mostlyFailed = false;
-        System.out.printf("%-24s %10s %8s %9s %8s  %s%n", "traffic", "sent", "rounds", "ms/round", "failed", "last error");
+        // The last calls are still on their way
+        oap.channel.shutdown().awaitTermination(10, TimeUnit.SECONDS);
         senders.addAll(askers);
-        for (final Counter counter : senders) {
-            System.out.printf("%-24s %10d %8d %9d %8d  %s%n", counter.traffic.name(), counter.sent.sum(),
+        return report(senders);
+    }
+
+    /**
+     * Prints what became of every kind.
+     *
+     * @return whether the profile has all of them
+     */
+    private static boolean report(final List<Counter> counters) {
+        final List<String> failed = new ArrayList<>();
+        System.out.printf("%-24s %10s %8s %9s %8s %10s %8s  %s%n", "traffic", "sent", "rounds", "ms/round", "failed", "calls",
+                          "failed", "last error");
+        for (final Counter counter : counters) {
+            final long calls = counter.oap.calls.sum();
+            System.out.printf("%-24s %10d %8d %9d %8d %10d %8d  %s%n", counter.traffic.name(), counter.sent.sum(),
                               counter.rounds.sum(), counter.millis.sum() / Math.max(1, counter.rounds.sum()),
-                              counter.failed.sum(), counter.error);
-            mostlyFailed |= counter.failed.sum() * 2 > counter.rounds.sum();
-        }
-        System.out.printf("gRPC calls that failed: %d%n", oap.grpcErrors.sum());
-        for (final Counter asker : askers) {
-            if (asker.traffic instanceof Queries) {
-                report(asker.traffic.name(), ((Queries) asker.traffic).failures());
+                              counter.failed.sum(), calls, calls - counter.oap.succeeded.sum(),
+                              counter.error.isEmpty() ? counter.oap.error : counter.error);
+            if (counter.failed()) {
+                failed.add(counter.traffic.name());
             }
         }
-        return !mostlyFailed;
+        final boolean allAnswer = Boolean.parseBoolean(env("ALL_ANSWER", "false"));
+        for (final Counter counter : counters) {
+            if (counter.traffic instanceof Queries
+                && ((Queries) counter.traffic).answers().report(counter.traffic.name()) && allAnswer) {
+                failed.add("a query of " + counter.traffic.name());
+            }
+        }
+        if (!failed.isEmpty()) {
+            System.out.printf("failed: %s%n", String.join(", ", failed));
+        }
+        return failed.isEmpty();
     }
 
     private static String env(final String name, final String fallback) {
         return System.getenv().getOrDefault(name, fallback);
-    }
-
-    private static void report(final String kind, final Map<String, String> failures) {
-        System.out.printf("%s: %d of %d queries answered%n", kind,
-                          failures.values().stream().filter(String::isEmpty).count(), failures.size());
-        failures.forEach((query, error) -> {
-            if (!error.isEmpty()) {
-                System.out.printf("  never answered: %s -> %s%n", query, error);
-            }
-        });
     }
 
     private static Thread start(final Counter counter, final long end) throws Exception {

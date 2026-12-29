@@ -26,6 +26,11 @@ requests:
     params: {start: '${start}', end: '${end}'}
   - path: /otlp/api/v2/search/tag/status/values
     params: {start: '${start}', end: '${end}'}
+  # The names of the spans and of the called services, of one service
+  - path: /otlp/api/v2/search/tag/name/values
+    params: {q: '{resource.service.name="frontend"}', start: '${start}', end: '${end}'}
+  - path: /otlp/api/v2/search/tag/resource.remote.service/values
+    params: {q: '{resource.service.name="frontend"}', start: '${start}', end: '${end}'}
   - path: /otlp/api/v2/search/tag/span.http.method/values
     params: {start: '${start}', end: '${end}'}
   - path: /otlp/api/search

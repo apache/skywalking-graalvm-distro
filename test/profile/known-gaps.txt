@@ -4,7 +4,7 @@
 (native|otlp)_ai_evaluation_L\d+_.* the ai-evaluation module is off by default and needs a model to judge the answers
 (meter_analyzer_config_gen_ai_model_L\d+_)?gen_ai_model_evaluation_score_ppm the ai-evaluation module is off by default and needs a model to judge the answers
 ai-evaluation/default the ai-evaluation module is off by default and needs a model to judge the answers
-Cilium\w+Dispatcher the cilium-fetcher module is off by default and reads from a Cilium cluster's Hubble
+Cilium\w+(Dispatcher|Metrics) the cilium-fetcher module is off by default and reads from a Cilium cluster's Hubble
 cilium-fetcher/default the cilium-fetcher module is off by default and reads from a Cilium cluster's Hubble
 configuration/k8s-configmap reads its settings from ConfigMaps once a minute, no load comes with it
 OndemandLogQuery\.\w+|PodLogStreamHandler\.podLogs reads the log of a pod that runs, on demand
@@ -13,16 +13,25 @@ OndemandLogQuery\.\w+|PodLogStreamHandler\.podLogs reads the log of a pod that r
 UnsupportedAdminFeatureHandler\.\w+|TraceQLApiHandler\.metricsQuery(Range)? only answers 501
 LogTestQuery\.test compiles a rule, which a native image cannot
 
+# Never does work in this image
+BanyanDB(TraceQueryDAO\.queryByTraceId|ZipkinQueryDAO\.getTraces?|SpanAttachedEventQueryDAO\.query(SW|ZK)SpanAttachedEvents) of the trace model BanyanDB no longer has, which its V2 methods replace
+(BanyanDBTraceQuery|TraceQueryEs)DAO\.doFlexibleTraceQuery returns an empty list
+(BanyanDBMetricsQuery|MetricsQueryEs)DAO\.readHeatMap no metric of the image is a heat map
+
 # The same work under an old name
 \w+HandlerCompat\.\w+ deprecated names of the same services, handed on to the handlers of today
 
 # A person's single action, short and seldom
 UIManagementRestHandler\.(get|add|change|disable)Template edits a dashboard
 DSLDebugging\w+\.(create|get|stop|install)\w*Session|DSLDebuggingClusterServiceImpl\.\w+ a debugging session an operator opens
+(BanyanDB(UITemplateManagement|RuntimeRuleManagement|Management|HistoryDelete)|(UITemplateManagement|RuntimeRuleManagement|Management(CRUD)?|HistoryDelete)Es)DAO\.\w+ dashboards, runtime rules and the removal of old indices
+(Management(Stream)?|NoneStream)(PersistentWorker|Processor)\.in one item for a dashboard saved or a profiling task created
 TracePairingDebuggingRestHandler\.(start|stop)|PairingClusterServiceImpl\.\w+ a debugging session an operator opens
 
 # Reached, but by nature once for a whole profiling task: the e2e scenario has one of each
 ProfileTaskServiceHandler\.(reportTaskFinish|goProfileReport)|(AsyncProfiler|Pprof)ServiceHandler\.collect one call carries a whole profiling task
 
 # Runs at boot only
+ai-agent-conversation/none only stands for the module when it is turned off
+HttpServerHandler\.channelRead0 answers a scrape of the OAP's own metrics, once in some seconds
 (admin-server|query-server|receiver-sharing-server|configuration|telemetry)/(default|none) starts or stands for a service, has no data of its own

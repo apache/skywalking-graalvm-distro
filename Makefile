@@ -84,6 +84,8 @@ PROFILE_TAG ?= latest
 FETCHED_PROFILE := test/profile/target/fetched/oap.iprof
 # What the last native image was built with, for the docker image's label
 BUILT_PROFILE := oap-graalvm-native/target/native-profile.txt
+# What the last instrumented binary was built from, for the docker image's labels; every build cleans it away
+INSTRUMENTED_FROM := oap-graalvm-native/target/instrumented-from.properties
 PROFILE_LABEL := org.apache.skywalking.compiling-policy
 comma := ,
 PGO_PROFILES := $(abspath $(subst $(comma), ,$(PGO_PROFILE)))
@@ -101,7 +103,7 @@ VERIFY_RULES_PRECOMPILER_TESTS := PrecompilerTest,OalPassTest,ClasspathScansTest
 VERIFY_RULES_SERVER_TESTS := TALPrecompiledRuleTest,TalDSLManifestTest,OverlayRuleTest,MalCoordinatesLookupTest,OverlayLalRuleTest,LalRuntimeTypeParityTest,CompiledRuleActivationTest,BundledRuleCatalogParityTest
 
 .PHONY: all clean build init-submodules init-skywalking build-distro compile test javadoc dist info docker-up docker-down boot shutdown native-image native-image-macos native-dist trace-agent docker-native verify-rules \
-	native-image-instrumented docker-native-instrumented fetch-profile record-profile check-native-image profile-coverage
+	native-image-instrumented docker-native-instrumented fetch-profile record-profile check-native-image profile-coverage test-profile
 
 all: build
 
@@ -198,17 +200,19 @@ native-image: compile
 # The image that records a profile: slower, and it writes default.iprof when it stops (or where
 # -XX:ProfilesDumpFile names). Never the image to ship.
 native-image-instrumented: compile
+	@mkdir -p $(dir $(INSTRUMENTED_FROM)) && \
+		commit=$$(git describe --always --abbrev=40 --match=NONE --dirty) && submodule=$$(git -C skywalking rev-parse HEAD) && \
+		printf 'commit=%s\nsubmodule=%s\ngraalvm=%s\n' "$$commit" "$$submodule" "$(GRAAL_HOME_VERSION)" > $(INSTRUMENTED_FROM).new
 	$(MVN) package -pl oap-graalvm-native -Pnative,pgo-instrument -DskipTests $(HOST_MVN_ARGS)
+	@mv $(INSTRUMENTED_FROM).new $(INSTRUMENTED_FROM)
 	@echo instrumented > $(BUILT_PROFILE)
 
 docker-native-instrumented:
-	dist=$$(ls oap-graalvm-native/target/oap-graalvm-native-*-native-dist.tar.gz) && \
-	commit=$$(git describe --always --abbrev=40 --match=NONE --dirty) && \
-	submodule=$$(git -C skywalking rev-parse HEAD) && docker build -f docker/Dockerfile.native \
+	@[ -f $(INSTRUMENTED_FROM) ] || \
+		{ echo "the last native image is not an instrumented one: make native-image-instrumented first" >&2; exit 1; }
+	dist=$$(ls oap-graalvm-native/target/oap-graalvm-native-*-native-dist.tar.gz) && docker build -f docker/Dockerfile.native \
 		--build-arg DIST=$$dist \
-		--label $(PROFILE_LABEL).commit=$$commit \
-		--label $(PROFILE_LABEL).submodule=$$submodule \
-		--label $(PROFILE_LABEL).graalvm="$(GRAAL_HOME_VERSION)" \
+		$$(sed 's/^/--label $(PROFILE_LABEL)./' $(INSTRUMENTED_FROM)) \
 		-t $(DOCKER_IMAGE):instrumented .
 
 # Fetch the published profile and print the timestamp and digest it is
@@ -229,11 +233,15 @@ check-native-image:
 	OAP_IMAGE="$${OAP_IMAGE:-$(DOCKER_IMAGE):latest}" $(RECORD) check
 
 # What the profiles in PGO_PROFILE, or else the last recording, cover of the last build (or the jars in the directory
-# LIBS) and of EXTENSION_JARS
+# LIBS) and of EXTENSION_JARS, and of the calls in the profile OTHER_LOAD, of a load that was not recorded
 profile-coverage:
-	test/profile/coverage.py --gate $(if $(LIBS),--libs $(abspath $(LIBS))) $(addprefix --gaps ,$(abspath $(subst $(comma), ,$(KNOWN_GAPS)))) \
+	test/profile/coverage.py --gate $(if $(OTHER_LOAD),--other-load $(abspath $(OTHER_LOAD))) $(if $(LIBS),--libs $(abspath $(LIBS))) $(addprefix --gaps ,$(abspath $(subst $(comma), ,$(KNOWN_GAPS)))) \
 		$(addprefix --extension-jar ,$(abspath $(subst $(comma), ,$(EXTENSION_JARS)))) \
 		$(or $(PGO_PROFILES),test/profile/target/profile/oap.iprof)
+
+# The tests of the coverage gate and of what a published profile is checked for: seconds, no Docker and no build
+test-profile:
+	python3 -B -m unittest discover -s test/profile/tools-test
 
 # Build Linux native image from macOS using Docker.
 # Java compilation is platform-independent (already done on host via `compile`).

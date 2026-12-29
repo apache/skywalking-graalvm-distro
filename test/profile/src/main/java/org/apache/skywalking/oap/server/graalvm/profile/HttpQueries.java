@@ -25,13 +25,14 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The requests of one file under {@code cases/queries}, which names the traffic. Each is a port, a path, its parameters or body, and variables ({@code ${service}}) that
- * {@link Names} fills; a request whose variable has no value yet waits for a later round.
+ * The requests of one file under {@code cases/queries}, which names the traffic. Each is a port, a path, its parameters or
+ * body, and variables ({@code ${service}}) that {@link Names} fills; a request whose variable has no value yet waits for a
+ * later round.
  */
 final class HttpQueries implements Queries {
     private static final Pattern VARIABLE = Pattern.compile("\\$\\{([^}]+)}");
@@ -41,7 +42,7 @@ final class HttpQueries implements Queries {
     private final Oap oap;
     private final Names names;
     private final List<Map<String, Object>> requests = new ArrayList<>();
-    private final Map<String, String> failures = new TreeMap<>();
+    private final Answers answers = new Answers(Set.of());
 
     HttpQueries(final Oap oap, final Names names, final Path file) throws IOException {
         this.oap = oap;
@@ -66,8 +67,8 @@ final class HttpQueries implements Queries {
     }
 
     @Override
-    public Map<String, String> failures() {
-        return failures;
+    public Answers answers() {
+        return answers;
     }
 
     @Override
@@ -77,30 +78,28 @@ final class HttpQueries implements Queries {
             final Map<String, Object> request = requests.get((round * PER_ROUND + i) % requests.size());
             final String title = request.get("port") + Samples.text(request.get("path"))
                 + (request.containsKey("body") ? " " + request.get("body") : " " + request.getOrDefault("params", ""));
-            final String error = ask(request);
-            if (error == null) {
-                failures.put(title, "");
-                sent++;
-            } else if (!"".equals(failures.get(title))) {
-                failures.put(title, error);
-            }
+            sent += ask(title, request) ? 1 : 0;
         }
         return sent;
     }
 
-    private String ask(final Map<String, Object> request) throws Exception {
-        String error = null;
+    private boolean ask(final String title, final Map<String, Object> request) throws Exception {
+        String unknown = null;
         // Not every service has an instance or an endpoint: look for one that has what the request names
         for (int i = 0; i < 20; i++) {
             try {
-                return ask(request, names.entity(Samples.text(request.getOrDefault("layer", "GENERAL"))));
+                return answers.asked(title, ask(request, names.entity(Samples.text(request.getOrDefault("layer", "GENERAL")))));
             } catch (UnknownValueException e) {
-                error = e.getMessage();
+                unknown = e.getMessage();
             }
         }
-        return error;
+        answers.notAsked(title, unknown);
+        return false;
     }
 
+    /**
+     * @return the error, or null when the request was answered
+     */
     private String ask(final Map<String, Object> request, final Names.Entity entity) throws Exception {
         final int port = Integer.parseInt(Samples.text(request.get("port")));
         final HttpResponse<String> response;
@@ -117,15 +116,9 @@ final class HttpQueries implements Queries {
         }
         final List<Object> expected = request.containsKey("status") ? Samples.list(request.get("status")) : List.of(200);
         if (!expected.contains(response.statusCode())) {
-            return "HTTP " + response.statusCode() + " " + cut(response.body());
+            return "HTTP " + response.statusCode() + " " + Oap.cut(response.body());
         }
-        final String body = response.body();
-        // GraphQL and the Prometheus style APIs answer an error with 200
-        return body.contains("\"errors\":[") || body.contains("\"status\":\"error\"") ? cut(body) : null;
-    }
-
-    private static String cut(final String body) {
-        return body.substring(0, Math.min(200, body.length())).replace('\n', ' ');
+        return response.statusCode() == 200 ? Oap.error(response.body()) : null;
     }
 
     private enum Escape { NONE, URL, JSON }

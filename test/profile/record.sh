@@ -42,7 +42,8 @@
 #                   jars (default: the last build's here)
 #
 # Relative paths start where the script is called. Writes to OUT_DIR: oap.iprof (what --pgo takes), oap.iprof.zst and
-# oap.iprof.properties (what registry.sh publishes), coverage.txt, and <scenario>-<storage>.iprof with the logs of its run.
+# oap.iprof.properties (what registry.sh publishes, so only when everything passed), coverage.txt, and
+# <scenario>-<storage>.iprof with the logs of its run.
 set -euo pipefail
 
 CALLED_FROM=$PWD
@@ -52,8 +53,10 @@ MODE=${1:-record}
 ONLY_STORAGES=${STORAGES:-}
 ONLY_DURATION=${DURATION:-}
 export OAP_IMAGE=${OAP_IMAGE:-skywalking-oap-native:instrumented}
-# A name of this run alone: what is stopped, read and removed below is found by it
-export COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-native-profile-$$}
+timestamp=$(date -u +%Y%m%dT%H%M%SZ)
+# A name of this run alone, never the environment's: whatever has it is stopped, read and removed below
+COMPOSE_PROJECT_NAME=native-profile-$(tr '[:upper:]' '[:lower:]' <<<"$timestamp")-$$
+export COMPOSE_PROJECT_NAME
 export OAP_CPUSET=${OAP_CPUSET:-} STORAGE_CPUSET=${STORAGE_CPUSET:-} LOAD_CPUSET=${LOAD_CPUSET:-}
 # The images the e2e tests pin
 commits=$(grep -E '^SW_(BANYANDB|AI_SESSIONIZER)_COMMIT=[0-9a-f]+$' "$ROOT/test/e2e/script/env")
@@ -89,6 +92,19 @@ find_paths() {
 [ "$MODE" = record ] || [ "$MODE" = check ] || fail "unknown mode $MODE: record (the default) or check"
 OUT=${OUT_DIR:-$PWD/target/$([ "$MODE" = record ] && echo profile || echo check)}
 [[ $OUT = /* ]] || OUT=$CALLED_FROM/$OUT
+# The runs of a scenario, a line each: <scenario>-<storage>, or <scenario>-<case> of e2e cases
+runs_of() (
+    if [ -f "$1/e2e-cases.txt" ]; then
+        while read -r case _; do
+            [[ -z $case || $case = \#* ]] || echo "$(basename "$1")-$(basename "$case")"
+        done <"$1/e2e-cases.txt"
+    else
+        STORAGES=banyandb
+        . "$1/scenario.env"
+        for storage in ${ONLY_STORAGES:-$STORAGES}; do echo "$(basename "$1")-$storage"; done
+    fi
+)
+
 # Everything named is looked up now: a wrong name should not wait for the end of the recording
 DIRS=()
 IFS=, read -ra scenarios <<<"${SCENARIOS:-mesh,otlp-analysis,metrics-and-traces,cluster,everything,e2e}"
@@ -110,6 +126,9 @@ for scenario in "${scenarios[@]}"; do
     fi
 done
 [ ${#DIRS[@]} -gt 0 ] || fail "SCENARIOS names none"
+runs=$(for dir in "${DIRS[@]}"; do runs_of "$dir"; done)
+twice=$(sort <<<"$runs" | uniq -d | tr '\n' ' ')
+[ -z "$twice" ] || fail "two runs would have the same name, and one's profile replace the other's: $twice"
 COVERAGE=(./coverage.py)
 [ -z "${LIBS:-}" ] || { find_path "$LIBS"; COVERAGE+=(--libs "$FOUND"); }
 find_paths "${EXTENSION_JARS:-}"
@@ -128,13 +147,26 @@ LABEL=org.apache.skywalking.compiling-policy
 LABELS=$(docker image inspect --format '{{range $k, $v := .Config.Labels}}{{println $k "=" $v}}{{end}}' "$OAP_IMAGE" |
     sed -n "s/^${LABEL//./\\.}\.\([a-z]*\) = \(.*\)/\1=\2/p")
 
+COMPOSE_FILES=(-f docker-compose.yml)
+E2E=(e2e --work-dir "$OUT/e2e" --log-dir "$OUT/e2e/logs")
+E2E_CASE=
+
+# With every profile: `down` leaves the containers of one that is not named running
+clean() {
+    docker compose "${COMPOSE_FILES[@]}" --profile '*' down --volumes --remove-orphans --rmi local >/dev/null 2>&1 || true
+    docker rm --force "$COMPOSE_PROJECT_NAME-rules" >/dev/null 2>&1 || true
+    [ ! -f "$E2E_CASE" ] || (cd "$ROOT" && "${E2E[@]}" cleanup -c "$E2E_CASE") >/dev/null 2>&1 || true
+    rm -f "$E2E_CASE"
+}
+trap clean EXIT
+
 # The rule files the image was compiled with, a rules overlay included: the traffic is made for these
-container=$(docker create "$OAP_IMAGE")
 rm -rf target/rules
 mkdir -p target "$OUT"
-docker cp --quiet "$container:$WORKDIR/compiled-rules" target/rules ||
-    { docker rm "$container" >/dev/null; fail "$OAP_IMAGE has no compiled-rules in its working directory"; }
-docker rm "$container" >/dev/null
+docker create --name "$COMPOSE_PROJECT_NAME-rules" "$OAP_IMAGE" >/dev/null
+docker cp --quiet "$COMPOSE_PROJECT_NAME-rules:$WORKDIR/compiled-rules" target/rules ||
+    fail "$OAP_IMAGE has no compiled-rules in its working directory"
+docker rm "$COMPOSE_PROJECT_NAME-rules" >/dev/null
 
 if [ "$MODE" = record ]; then
     [ -x "$GRAAL/bin/native-image-utils" ] ||
@@ -151,21 +183,10 @@ if [ "$MODE" = record ]; then
         fail "coverage.py cannot use what LIBS, EXTENSION_JARS, KNOWN_GAPS or BASE_PROFILE name"
 fi
 
+log "Compose project $COMPOSE_PROJECT_NAME"
 log "$OAP_IMAGE: created $(docker image inspect --format '{{.Created}}' "$OAP_IMAGE" | cut -d. -f1)"
 log "packaging the traffic"
 (cd "$ROOT" && ./mvnw -q -f test/profile/pom.xml package ${M2_REPO:+-Dmaven.repo.local="$M2_REPO"} ${PROFILE_MVN_ARGS:-})
-
-COMPOSE_FILES=(-f docker-compose.yml)
-
-E2E=(e2e --work-dir "$OUT/e2e" --log-dir "$OUT/e2e/logs")
-E2E_CASE=
-
-# With every profile: `down` leaves the containers of one that is not named running
-clean() {
-    docker compose "${COMPOSE_FILES[@]}" --profile '*' down --volumes --remove-orphans --rmi local >/dev/null 2>&1 || true
-    [ ! -f "$E2E_CASE" ] || (cd "$ROOT" && "${E2E[@]}" cleanup -c "$E2E_CASE") >/dev/null 2>&1 || true
-    rm -f "$E2E_CASE"
-}
 
 # Stops the OAPs of a run, which makes an instrumented one write its profile, and takes the profiles and the logs.
 # Arguments: the run, the log to read when it has none, the containers
@@ -190,7 +211,6 @@ load() {
     export SCENARIO_DIR=$1 STORAGE=$2
     local run oaps started=$SECONDS
     run=$(basename "$SCENARIO_DIR")-$STORAGE
-    rm -f "$OUT/$run"[-.]*
     log "$run: $DURATION s of $(tr -s ' \n' '  ' <<<"$TRAFFIC")"
     rm -rf target/scenario
     mkdir -p target/scenario/lib
@@ -222,7 +242,7 @@ e2e_cases() {
         run=$(basename "$dir")-$(basename "$case")
         started=$SECONDS
         log "$run: $reason"
-        rm -rf "$OUT/e2e" "$OUT/$run"[-.]*
+        rm -rf "$OUT/e2e"
         mkdir -p "$OUT/e2e"
         # Next to the original, as its paths are relative to it
         E2E_CASE=$dir/$case/.e2e-record.yaml
@@ -239,19 +259,26 @@ e2e_cases() {
     done 3<"$dir/e2e-cases.txt"
 }
 
+# What an earlier recording left, all before the first run: none removes what another one wrote
 rm -f "$OUT"/oap.iprof* "$OUT/coverage.txt"
+while read -r run; do rm -f "$OUT/$run"[-.]*; done <<<"$runs"
 PROFILES=()
 FAILED=
 RUNS=
 UNCOVERED=
-trap clean EXIT
-timestamp=$(date -u +%Y%m%dT%H%M%SZ)
+# A check is about the answers, so there a single query that never answered fails too
+ALL_ANSWER=$([ "$MODE" = check ] && echo true || echo false)
+export ALL_ANSWER
 for dir in "${DIRS[@]}"; do
+    if [ "$MODE" = check ] && [ -f "$dir/e2e-cases.txt" ]; then
+        log "$(basename "$dir"): left out, its cases only record"
+        continue
+    fi
     RUNS="$RUNS $(basename "$dir")"
     before=${#PROFILES[@]}
     COVERS=
     if [ -f "$dir/e2e-cases.txt" ]; then
-        [ "$MODE" = check ] || e2e_cases "$dir"
+        e2e_cases "$dir"
     else
         STORAGES=banyandb DURATION=300 TRAFFIC=
         . "$dir/scenario.env"
@@ -265,6 +292,7 @@ for dir in "${DIRS[@]}"; do
 done
 
 if [ "$MODE" = check ]; then
+    [ -n "$RUNS" ] || fail "nothing was checked"
     [ -z "$FAILED" ] || fail "traffic failed in$FAILED: see the logs in $OUT"
     log "$OAP_IMAGE answered in$RUNS: the logs are in $OUT"
     exit 0
@@ -274,6 +302,12 @@ if [ ${#PROFILES[@]} -gt 1 ]; then
 else
     cp "${PROFILES[0]}" "$OUT/oap.iprof"
 fi
+passed=true
+"${COVERAGE[@]}" --gate ${BASES[@]+"${BASES[@]}"} "$OUT/oap.iprof" | tee "$OUT/coverage.txt" || passed=
+[ -z "$FAILED$UNCOVERED" ] ||
+    fail "failed in:${FAILED:- none}, covered too little in:${UNCOVERED:- none}; $OUT has the logs and oap.iprof, not to be used"
+[ -n "$passed" ] || fail "the coverage gate failed: $OUT has the report, and oap.iprof to look into"
+# Only now: what is there can be published
 zstd -q -19 -T4 -f "$OUT/oap.iprof" -o "$OUT/oap.iprof.zst"
 {
     echo "timestamp=$timestamp"
@@ -281,6 +315,3 @@ zstd -q -19 -T4 -f "$OUT/oap.iprof" -o "$OUT/oap.iprof.zst"
     echo "scenarios=${RUNS# }"
 } >"$OUT/oap.iprof.properties"
 log "profile: $(du -h "$OUT/oap.iprof" | cut -f1), compressed $(du -h "$OUT/oap.iprof.zst" | cut -f1)"
-[ -z "$FAILED$UNCOVERED" ] ||
-    fail "failed in:${FAILED:- none}, covered too little in:${UNCOVERED:- none}; see the logs in $OUT and do not use this profile"
-"${COVERAGE[@]}" --gate ${BASES[@]+"${BASES[@]}"} "$OUT/oap.iprof" | tee "$OUT/coverage.txt"

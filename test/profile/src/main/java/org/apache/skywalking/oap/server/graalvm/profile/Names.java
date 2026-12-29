@@ -121,17 +121,20 @@ final class Names implements Traffic {
         entities = found;
         for (final JsonElement metric : array(query("{r: listMetrics {name type catalog}}", null))) {
             final JsonObject one = metric.getAsJsonObject();
-            final String key = text(one, "type") + "/" + text(one, "catalog");
+            final String key = Oap.text(one, "type") + "/" + Oap.text(one, "catalog");
             final List<String> names = metrics.computeIfAbsent(key, k -> new ArrayList<>());
             synchronized (names) {
-                if (!names.contains(text(one, "name"))) {
-                    names.add(text(one, "name"));
+                if (!names.contains(Oap.text(one, "name"))) {
+                    names.add(Oap.text(one, "name"));
                 }
             }
         }
         final String now = String.valueOf(System.currentTimeMillis() / 1000);
         final String before = String.valueOf(System.currentTimeMillis() / 1000 - 900);
         nativeTraces(duration);
+        final List<String> tasks = new ArrayList<>();
+        array(query("{r: getProfileTaskList {id}}", null)).forEach(task -> tasks.add(Oap.text(task.getAsJsonObject(), "id")));
+        put("profileTask", tasks);
         try {
             for (final String source : List.of("zipkin", "otlp")) {
                 put(source + "TraceId", oap.getJson(3200, "/" + source + "/api/search", Map.of(
@@ -160,18 +163,16 @@ final class Names implements Traffic {
             if (v2) {
                 final JsonArray spans = array(trace.getAsJsonObject().get("spans"));
                 if (!spans.isEmpty()) {
-                    found.add(text(spans.get(0).getAsJsonObject(), "traceId"));
+                    found.add(Oap.text(spans.get(0).getAsJsonObject(), "traceId"));
                 }
             } else {
                 array(trace.getAsJsonObject().get("traceIds")).forEach(id -> found.add(id.getAsString()));
             }
         }
-        if (!found.isEmpty()) {
-            ids.put("skywalkingTraceId", found);
-            // Tempo's ids are hex, so the TraceQL API takes a native trace id as the hex of its text
-            ids.put("skywalkingTraceHex", found.stream()
-                .map(id -> HexFormat.of().formatHex(id.getBytes(StandardCharsets.UTF_8))).collect(Collectors.toList()));
-        }
+        put("skywalkingTraceId", found);
+        // Tempo's ids are hex, so the TraceQL API takes a native trace id as the hex of its text
+        put("skywalkingTraceHex", found.stream()
+            .map(id -> HexFormat.of().formatHex(id.getBytes(StandardCharsets.UTF_8))).collect(Collectors.toList()));
     }
 
     private void put(final String kind, final JsonElement answer, final String list, final String field) {
@@ -179,14 +180,14 @@ final class Names implements Traffic {
             return;
         }
         final List<String> found = new ArrayList<>();
-        answer.getAsJsonObject().getAsJsonArray(list).forEach(one -> found.add(text(one.getAsJsonObject(), field)));
+        answer.getAsJsonObject().getAsJsonArray(list).forEach(one -> found.add(Oap.text(one.getAsJsonObject(), field)));
+        put(kind, found);
+    }
+
+    private void put(final String kind, final List<String> found) {
         if (!found.isEmpty()) {
             ids.put(kind, found);
         }
-    }
-
-    private static String text(final JsonObject object, final String field) {
-        return object.get(field) == null || object.get(field).isJsonNull() ? "" : object.get(field).getAsString();
     }
 
     private static JsonArray array(final JsonElement element) {

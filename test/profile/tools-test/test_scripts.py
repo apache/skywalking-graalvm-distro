@@ -1,0 +1,133 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+import hashlib
+import os
+import subprocess
+import tempfile
+import unittest
+
+from images import profile, run
+
+COMMIT = "4a142cd130ed749d24109ef16fded5ce88857e1f"
+GOOD = f"timestamp=20261229T013000Z\ncommit={COMMIT}\nscenarios=mesh cluster\n"
+OWN = "registry.example.com/oap/compiling-policy"
+
+
+def digest(path):
+    with open(path, "rb") as data:
+        return hashlib.sha256(data.read()).hexdigest()
+
+
+class RegistryTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory = directory.name
+        self.iprof = profile(self.path("oap.iprof"), {"com.example.Sample.run()V": 1})
+        self.zst = self.path("oap.iprof.zst")
+        self.properties = self.path("oap.iprof.properties")
+        self.pack(self.iprof)
+        self.write(GOOD)
+
+    def path(self, name):
+        return os.path.join(self.directory, name)
+
+    def pack(self, path):
+        subprocess.run(["zstd", "-q", "-f", path, "-o", self.zst], check=True)
+
+    def write(self, text, path=None):
+        with open(path or self.properties, "w") as out:
+            out.write(text)
+
+    def check(self, *digests, repository="", dirty=""):
+        return run("registry.sh", "check", self.directory, *digests, PROFILE_REPOSITORY=repository, ALLOW_DIRTY=dirty)
+
+    def assert_refused(self, message, *digests, **how):
+        code, printed = self.check(*digests, **how)
+        self.assertNotEqual(0, code, printed)
+        self.assertIn(message, printed)
+
+    def test_good(self):
+        code, printed = self.check(digest(self.zst), digest(self.properties))
+        self.assertEqual(0, code, printed)
+        self.assertIn("20261229T013000Z", printed)
+
+    def test_digests(self):
+        self.assert_refused("has not the digest", "0" * 64, digest(self.properties))
+        self.assert_refused("has not the digest", digest(self.zst), "0" * 64)
+
+    def test_properties(self):
+        for text, message in {
+                GOOD + "timestamp=20270101T000000Z\n": "a key once each, see line 4",
+                GOOD + f"commit={COMMIT}\n": "a key once each, see line 4",
+                GOOD + "graalvm\n": "key=value", GOOD + "graalvm=\n": "key=value",
+                GOOD.replace("timestamp=20261229T013000Z", "timestamp=20261399T990000Z"): "no timestamp",
+                GOOD.replace("timestamp=20261229T013000Z", "timestamp=today"): "no timestamp",
+                GOOD.partition("\n")[2]: "no timestamp"}.items():
+            with self.subTest(text):
+                self.write(text)
+                self.assert_refused(message)
+
+    def test_uncommitted_changes(self):
+        for text in GOOD.replace(COMMIT, COMMIT + "-dirty"), GOOD.replace(f"commit={COMMIT}\n", ""):
+            with self.subTest(text):
+                self.write(text)
+                self.assert_refused("uncommitted changes")
+                self.assert_refused("uncommitted changes", dirty="1")
+                self.assert_refused("uncommitted changes", repository=OWN)
+                code, printed = self.check(repository=OWN, dirty="1")
+                self.assertEqual(0, code, printed)
+
+    def test_broken_files(self):
+        with open(self.zst, "rb") as whole:
+            data = whole.read()
+        for broken in data[:-5], data + b"more", b"text", b"":
+            with self.subTest(broken), open(self.zst, "wb") as out:
+                out.write(broken)
+                out.flush()
+                self.assert_refused("not a whole profile")
+        for text in "{}", "[1]", '{"types": [], "methods": [], "callCountProfiles": []}':
+            with self.subTest(text):
+                self.write(text, self.path("other"))
+                self.pack(self.path("other"))
+                self.assert_refused("not a whole profile")
+        os.remove(self.zst)
+        self.assert_refused("record a profile first")
+
+    def test_names(self):
+        local = f"local@sha256:{digest(self.iprof)}"
+        self.assertEqual((0, f"{local},{local}\n"), run("registry.sh", "names", self.iprof, self.iprof))
+        reference = f"{OWN}:20261229T013000Z@sha256:{'0' * 64}"
+        self.write(f"reference={reference}\nunpacked=sha256:{digest(self.iprof)}\n{GOOD}")
+        self.assertEqual((0, reference + "\n"), run("registry.sh", "names", self.iprof))
+        # Recorded over a pulled one
+        profile(self.iprof, {"com.example.Other.run()V": 1})
+        self.assertEqual((0, f"local@sha256:{digest(self.iprof)}\n"), run("registry.sh", "names", self.iprof))
+
+
+class RecordTest(unittest.TestCase):
+    def test_runs_of_the_same_name(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for name in "a/fleet", "b/fleet":
+                os.makedirs(os.path.join(directory, name))
+                with open(os.path.join(directory, name, "scenario.env"), "w") as out:
+                    out.write('STORAGES="banyandb elasticsearch"\n')
+            code, printed = run("record.sh", "check", SCENARIOS=f"{directory}/a/fleet,{directory}/b/fleet")
+            self.assertNotEqual(0, code)
+            self.assertIn("fleet-banyandb fleet-elasticsearch", printed)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -8,6 +8,20 @@ description: Decide which profile (.iprof) a native OAP image is optimized with 
 `docs/native-profile.md` of the distro explains what the profile is, how it is recorded, and every variable used here.
 This is the procedure, and how to judge the result.
 
+**Five hot paths decide**, here and in every project. A recording has to cover them; the coverage report has the zones that
+tell. Sort a project's own code by the same five before you write a case, and spend the effort in this order:
+
+| Hot path | Zones of the report | A project's own code on it |
+|---|---|---|
+| 1. ingest, analysis and processing of traces, logs and metrics | `entry points`, `providers` | receivers, fetchers, their handlers |
+| 2. the script engines LAL, MAL, OAL, TAL | `... rules`, `MAL expressions`, `OAL dispatchers`, `OAL metrics`, `meter classes` | the rules of its overlay |
+| 3. L1 and L2 aggregation | `aggregation and persistence` | workers, stream processors |
+| 4. persistence in its storages | `aggregation and persistence` | batch DAOs, bulk writers |
+| 5. the query APIs and their DAOs | `entry points`, `queries <storage>` | query handlers, query DAOs |
+
+Zones of a project's own jars begin with `own`. What is on none of the five (the setup, dashboard templates, an
+administrator's calls) may stay a known gap; write no case for it.
+
 ## 1. Where you are
 
 The distro is this repository, or a submodule or checkout inside the project you run in. Find it, and use absolute
@@ -25,7 +39,8 @@ A fork of the distro is a project of its own too: it finds the distro in `.`, ma
 
 Then find out how the project builds its image: its `RULES_OVERLAY`, `M2_REPO`, `GRAAL_HOME`, image name and storage.
 They are in its build script or CI. Pass the same ones below. A profile needs Oracle GraalVM: if the project builds
-with GraalVM Community, say so and stop.
+with GraalVM Community, say so and stop. Note the garbage collector it builds with too (`--gc` in the native image's
+arguments): the image that records has to have the same one, as the collector is compiled into the image.
 
 ## 2. What does the published profile miss?
 
@@ -43,7 +58,7 @@ project assembles them itself. Without a published profile, or without access to
 | What you find | Do |
 |---|---|
 | The gate passes, or names only code that sees little data | **(a) take ours**: go to step 6 with `PGO_PROFILE=<dir>/ours/oap.iprof` |
-| It names rules, receivers, queries or providers that matter to this project (TAL and LAL first, then MAL) | **(b) ours plus an own recording**: record with `BASE_PROFILE=<dir>/ours/oap.iprof`, build with both |
+| It names rules, receivers, queries or providers on the five hot paths of this project (its scripts first: TAL and LAL, then MAL) | **(b) ours plus an own recording**: record with `BASE_PROFILE=<dir>/ours/oap.iprof`, build with both |
 | A GraalVM that refuses the profile (`incompatible with the profile version`), most bundled rules excluded, or a very different mix of traffic, such as access logs only | **(c) an own full recording**, built with alone |
 
 Many missing rules of files nobody here changed mean that the profile is of another upstream commit: generated class
@@ -79,7 +94,10 @@ its test samples, or what its agents really send, without names, addresses or ke
 | native trace rule | `NativeAgents` in the distro, or a fixture upstream | |
 | a query API over HTTP | `cases/queries/<api>.yaml`, and `<api>` in `TRAFFIC` | one request per handler method: `port`, `path`, `params` or `body`, `status`; variables as in `Names` |
 | a GraphQL query | nothing | it is read from the schema; a new argument name may need a line in `GraphqlQueries` |
-| a receiver, a gRPC service | a `Traffic` class, and its name in `TRAFFIC` | every handler method, bodies like the senders', values that grow |
+| a receiver, a gRPC service | a `Traffic` class, and its name in `TRAFFIC` | every handler method, bodies like the senders', values that grow; asynchronous calls with `oap.ignore()`, which counts failures |
+| an OAL metric whose dispatcher ran | the traffic that has the source | the value the metric's `filter` asks for: a status code, a protocol, a pool type |
+| a DAO method (`queries <storage>`) | the query that reaches it | find its callers; the arguments decide which method a service takes |
+| a worker, a bulk writer | its stream's data | a kind of record or metric nothing sends |
 | what only a real agent does | a directory in `e2e-cases.txt` with the reason | its compose file takes the image from `OAP_IMAGE` |
 | a setting that turns code on | `compose.yml` of a scenario | |
 
@@ -99,7 +117,29 @@ jar -cf <scenario>/lib/traffic.jar -C <classes> .
 A scenario starts from the `scenario.env` of the one here that is nearest: `TRAFFIC` names the data and the queries, and
 a query answers only when data of its kind is sent too. What is off by default is turned on in `compose.yml`;
 `scenarios/everything/compose.yml` has the settings. `COVERS` says what the scenario is for, as regular expressions on
-the names the report prints (`fleet_L2_.*`), so its own profile is checked, not only the sum. A new scenario needs a reason: a deployment whose settings or mix differ, not one more receiver.
+the names the report prints (`fleet_L2_.*`), so its own profile is checked, not only the sum. A new scenario needs a
+reason: a deployment whose settings or mix differ, not one more receiver. Its directory's name is the name of its files, so
+give it one no other scenario has.
+
+The gate finds code that never ran. It does not see a **setting that switches a hot path** when both ways are the same
+class, or a **shape of data** a rule branches on. Upstream's e2e cases show those. List what they use and nothing here does:
+
+```bash
+cd $DISTRO
+settings() { grep -rhoE '\bSW_[A-Z0-9_]+' "$@" | sort -u; }
+# Settings of the image that upstream's e2e cases set, and no scenario
+comm -12 <(settings skywalking/test/e2e-v2/cases --include='docker-compose*.yml') \
+         <(settings oap-graalvm-server/src/main/resources/application.yml) |
+    comm -23 - <(settings test/profile/docker-compose.yml test/profile/scenarios)
+# Words of the MQE grammar that no query uses
+comm -23 <(grep -oE "'[a-z_]+'" skywalking/oap-server/mqe-grammar/src/main/antlr4/org/apache/skywalking/mqe/rt/grammar/MQELexer.g4 |
+           tr -d "'" | sort -u) <(grep -oE '[a-z_]+' test/profile/cases/queries/mqe.yaml | sort -u)
+```
+
+Of the settings, most are addresses, passwords, ports and shorter periods for a quick test. Take one into a scenario when it
+picks other code on one of the five paths, as `SW_STORAGE_ES_LOGIC_SHARDING` (how Elasticsearch's indices are cut) and
+`SW_OTEL_TRACE_STORAGE` (how OTLP traces are stored) do, in a scenario that already has the data. TLS is left out on
+purpose, see the docs. A project does the same with the settings of its own deployments.
 
 Keep the weights true to production: the profile records how often each branch is taken. A normal case may repeat; an
 error, an abort or a malformed input has to stay a few percent of its kind, or the compiler lays out the code for the
@@ -123,19 +163,23 @@ make -C $DISTRO record-profile [DOCKER_IMAGE=<name>] [SCENARIOS=<dir>/scenarios/
 Read `<scenario>-<storage>-traffic.log` in the output directory (`$DISTRO/test/profile/target/profile` without
 `OUT_DIR`) before anything else:
 
-- **`failed` rounds, `gRPC calls that failed`**: the data did not arrive, so its part of the profile is missing. Fix
-  that first. The recording fails when a kind of traffic mostly failed.
-- **`never answered`**: a query without a success. Is it a wrong case, a limit of the storage (add its `status` to the
-  case), or a bug of the native image? Ask a JVM OAP the same to tell. A native-only failure is a finding to report,
-  not a line to delete. Two are expected: `getAllDatabases`, whose required `type` upstream never fills, and
-  `getProfileTaskSegments`, which needs a profiling task that ran. `nothing known for ${...}`, and `queryTrace` without
-  a `traceId`, mean that the scenario sends no data of that kind; that is fine in a scenario that is not about it.
+- **`failed`**, once for rounds and once for calls: the data did not arrive, so its part of the profile is missing. Fix
+  that first; a few in a hundred, at the start, are none. The recording fails when half of a kind's did, and names the
+  kind in the last line, `failed: ...`.
+- **`never answered`**: a query was asked and never had a success, or its answer told of an error inside. Is it a wrong
+  case, a limit of the storage (add its `status` to the case), or a bug of the native image? Ask a JVM OAP the same to
+  tell. A native-only failure is a finding to report, not a line to delete. `never answered, as known` is
+  `getAllDatabases`, whose required `type` upstream never fills.
+- **`never asked`**: the OAP had nothing to ask it for, such as a trace id or a profiling task. That is fine in a scenario
+  that sends no data of that kind, and a missing case in the one that is about it.
+- **An error in the OAP's log for a query that answered** is a finding too: some answers hide it.
 - **`<scenario>-<storage>-oap.log`**: `failed to run` names a MAL expression its sample does not fit. Some errors are
   meant: upstream's checker fixtures have malformed segments on purpose (`UNRECOGNIZED`, `For input string: "abc"`).
 
 ## 5. The coverage gate
 
-The recording ends with it, and it has to pass; `coverage.txt` is its report. For each name it lists as missing, find out
+The recording ends with it, and it has to pass: only then does the output directory have the `oap.iprof.zst` that can be
+published. `coverage.txt` is its report. For each name it lists as missing, find out
 why it did not run, in this order, and go back to step 3:
 
 1. **The data does not come**: no sample, the wrong protocol, traffic that `TRAFFIC` does not name, or a receiver that
@@ -153,6 +197,20 @@ The known gaps are `test/profile/known-gaps.txt`; a project adds its own with
 "Own classes that never ran" do not fail the gate. Go through them all the same: error handling and configuration
 classes are expected there, a class of a hot path is a case to write.
 
+**Then measure it on a load that was not recorded.** The gate says that everything ran once; only another load says whether
+that was the code a real one runs. Take one the scenarios do not have, in this order: a copy of the project's real traffic or
+its load test, its e2e cases, some of upstream's (`skywalking/test/e2e-v2/cases`). Run it against the *instrumented* image,
+stop that with `docker stop --timeout 300`, copy `default.iprof` out of its working directory, and ask:
+
+```bash
+make -C $DISTRO profile-coverage PGO_PROFILE=<recorded>[,<base>] OTHER_LOAD=<file> [EXTENSION_JARS=...] [LIBS=...]
+```
+
+It prints the share of that load's calls whose methods the profile knows, and the most called ones it does not. **Below
+99.5%, or with a hot method of the project's own among the unknown, a case is missing**: find what in that load calls it, and
+go back to step 3. Unknown methods that are nearly all `com.oracle.svm.core.g1` or `...genscavenge` mean that the two images
+have different garbage collectors.
+
 ## 6. Build and check an image
 
 ```bash
@@ -163,8 +221,8 @@ DURATION=150 make -C $DISTRO check-native-image SCENARIOS=everything [DOCKER_IMA
 
 - The build log names the profiles (`native profile: ...`), and so does the image's label
   `org.apache.skywalking.compiling-policy`.
-- `check-native-image` runs the same traffic against it, of your own scenario too if you have one. The queries that
-  answered during the recording have to answer again; the logs are in `OUT_DIR`, or in `test/profile/target/check`.
+- `check-native-image` runs the same traffic against it, of your own scenario too if you have one, and fails on a single
+  query that was asked and never answered; the logs are in `OUT_DIR`, or in `test/profile/target/check`.
 - Say an image got faster only with a measurement: the same load, the same CPU and memory limits, against an image of
   the same commit without the profile, more than one round each.
 
@@ -177,6 +235,9 @@ pushes to its own registry, with its own login:
 export PROFILE_REPOSITORY=<registry>/<name>
 REGISTRY_USER=... REGISTRY_TOKEN=... $DISTRO/test/profile/registry.sh push <dir>/own
 ```
+
+`registry.sh check <dir>/own` tells beforehand whether a push takes it. One from uncommitted changes is refused: record
+again from a commit, and set `ALLOW_DIRTY=1` only when the user says so. A timestamp never changes its profile.
 
 Give the user the timestamp and the digest it printed. A build pulls it by either tag, and names it in its record and
 label once it was pulled. Never push to the distro's own repository from another project.
@@ -193,7 +254,8 @@ Everything above holds here too, with `DISTRO=.` and without the variables in br
   storage plugin. A sync that only bumps versions does not need one.
 - **After a rule file, a module or a query API was added** here, and **on a GraalVM bump**.
 
-Step 2 tells; what changed since the recording is
+After a sync, run the two comparisons of step 3 as well: a new setting or MQE function is not in the gate's report. Step 2
+tells the rest; what changed since the recording is
 
 ```bash
 git -C skywalking diff --stat <recorded submodule commit> HEAD -- oap-server/server-starter/src/main/resources oap-server/analyzer oap-server/server-receiver-plugin oap-server/server-query-plugin

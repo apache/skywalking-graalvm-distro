@@ -20,7 +20,9 @@ package org.apache.skywalking.oap.server.graalvm.profile;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.stub.StreamObserver;
@@ -36,28 +38,44 @@ import java.util.Map;
 import java.util.concurrent.atomic.LongAdder;
 
 /**
- * The OAP under recording: its gRPC channel and its HTTP ports.
+ * The OAP under recording: its gRPC channel and its HTTP ports. Every kind of traffic has one of its own, which counts what
+ * became of its calls.
  */
 public final class Oap {
     static final Gson GSON = new Gson();
 
     public final String host;
     public final ManagedChannel channel;
-    final LongAdder grpcErrors = new LongAdder();
-    private final HttpClient http =
-        HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(5)).build();
+    final LongAdder calls = new LongAdder();
+    final LongAdder succeeded = new LongAdder();
+    volatile String error = "";
+    private final HttpClient http;
 
     Oap(final String host) {
-        this.host = host;
         // A stream that is never answered would keep every message in the retry buffer
-        channel = ManagedChannelBuilder.forAddress(host, 11800).usePlaintext().disableRetry()
-                                       .maxInboundMessageSize(1 << 26).build();
+        this(host, ManagedChannelBuilder.forAddress(host, 11800).usePlaintext().disableRetry()
+                                        .maxInboundMessageSize(1 << 26).build(),
+             HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(5)).build());
+    }
+
+    private Oap(final String host, final ManagedChannel channel, final HttpClient http) {
+        this.host = host;
+        this.channel = channel;
+        this.http = http;
     }
 
     /**
-     * An observer that only counts failures.
+     * The same OAP, for one kind of traffic.
+     */
+    Oap counted() {
+        return new Oap(host, channel, http);
+    }
+
+    /**
+     * An observer that only counts whether the call succeeded.
      */
     public <T> StreamObserver<T> ignore() {
+        calls.increment();
         return new StreamObserver<>() {
             @Override
             public void onNext(final T value) {
@@ -65,24 +83,71 @@ public final class Oap {
 
             @Override
             public void onError(final Throwable t) {
-                grpcErrors.increment();
+                error = String.valueOf(t);
             }
 
             @Override
             public void onCompleted() {
+                succeeded.increment();
             }
         };
+    }
+
+    /**
+     * What a body tells of an error: GraphQL and the Prometheus style APIs answer one with 200, and so do MQE and the log
+     * query, in their result.
+     *
+     * @return null without an error
+     */
+    static String error(final String body) {
+        final JsonObject answer = object(parse(body));
+        final boolean failed = answer.has("errors") || "error".equals(text(answer, "status"))
+            || object(answer.get("data")).entrySet().stream().map(field -> object(field.getValue()))
+                                         .anyMatch(r -> !(text(r, "error") + text(r, "errorReason")).isEmpty());
+        return failed ? cut(body) : null;
+    }
+
+    static String cut(final String body) {
+        return body.substring(0, Math.min(200, body.length())).replace('\n', ' ');
+    }
+
+    /**
+     * @return the text of the field, empty without one
+     */
+    static String text(final JsonObject object, final String field) {
+        return object.get(field) instanceof JsonPrimitive ? object.get(field).getAsString() : "";
+    }
+
+    private static JsonObject object(final JsonElement element) {
+        return element instanceof JsonObject ? element.getAsJsonObject() : new JsonObject();
+    }
+
+    /**
+     * Asks a GraphQL query or mutation that has to succeed.
+     *
+     * @return the data of the answer
+     */
+    public JsonObject graphql(final String query, final Map<String, ?> variables) throws Exception {
+        final String body = post(12800, "/graphql", "application/json",
+                                 GSON.toJson(Map.of("query", query, "variables", variables))).body();
+        final JsonObject answer = object(parse(body));
+        if (error(body) != null || !answer.has("data")) {
+            throw new IOException(query + ": " + cut(body));
+        }
+        return answer.getAsJsonObject("data");
     }
 
     /**
      * Sends a body a receiver has to accept.
      */
     public void send(final int port, final String path, final String contentType, final byte[] body) throws Exception {
+        calls.increment();
         final HttpResponse<String> response = send(HttpRequest.newBuilder(uri(port, path)).header("Content-Type", contentType)
                                                               .POST(HttpRequest.BodyPublishers.ofByteArray(body)));
         if (response.statusCode() / 100 != 2) {
             throw new IOException(path + " as " + contentType + ": HTTP " + response.statusCode() + " " + response.body());
         }
+        succeeded.increment();
     }
 
     HttpResponse<String> post(final int port, final String path, final String contentType, final String body)

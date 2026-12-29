@@ -28,7 +28,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
@@ -42,6 +41,10 @@ final class GraphqlQueries implements Queries {
      * Queries that cannot answer here: the log test tool is off, and pod logs need a Kubernetes API.
      */
     private static final Set<String> SKIPPED = Set.of("test", "listContainers", "ondemandPodLogs");
+    /**
+     * Upstream never fills the {@code type} of a database, which the schema requires.
+     */
+    private static final Set<String> NEVER_ANSWER = Set.of("getAllDatabases");
     private static final String INTROSPECTION = "{__schema {queryType {name} types {name kind enumValues {name} "
         + "fields(includeDeprecated: true) {name args {name type {...T}} type {...T}} inputFields {name type {...T}}}}} "
         + "fragment T on __Type {kind name ofType {kind name ofType {kind name ofType {kind name ofType {kind name "
@@ -53,7 +56,7 @@ final class GraphqlQueries implements Queries {
     private final List<JsonObject> queries = new ArrayList<>();
     // Asked in every round: a storage serves only some of them, so no other one adds to their calls
     private final List<JsonObject> traceSearches = new ArrayList<>();
-    private final Map<String, String> failures = new TreeMap<>();
+    private final Answers answers = new Answers(NEVER_ANSWER);
 
     GraphqlQueries(final Oap oap, final Names names) {
         this.oap = oap;
@@ -71,8 +74,8 @@ final class GraphqlQueries implements Queries {
     }
 
     @Override
-    public Map<String, String> failures() {
-        return failures;
+    public Answers answers() {
+        return answers;
     }
 
     @Override
@@ -86,16 +89,7 @@ final class GraphqlQueries implements Queries {
         }
         int sent = 0;
         for (int i = 0; i < asked.size(); i++) {
-            final JsonObject query = asked.get(i);
-            final String name = query.get("name").getAsString();
-            final Names.Entity entity = names.entity((round + i) % 2 == 0 ? "GENERAL" : null);
-            final String error = ask(query, entity);
-            if (error == null) {
-                failures.put(name, "");
-                sent++;
-            } else if (!"".equals(failures.get(name))) {
-                failures.put(name, error);
-            }
+            sent += ask(asked.get(i), names.entity((round + i) % 2 == 0 ? "GENERAL" : null)) ? 1 : 0;
         }
         return sent;
     }
@@ -124,10 +118,7 @@ final class GraphqlQueries implements Queries {
                         Oap.GSON.toJson(Map.of("query", query, "variables", variables)));
     }
 
-    /**
-     * @return the error, or null when the query answered
-     */
-    private String ask(final JsonObject query, final Names.Entity entity) throws Exception {
+    private boolean ask(final JsonObject query, final Names.Entity entity) throws Exception {
         final String name = query.get("name").getAsString();
         final StringBuilder declared = new StringBuilder();
         final StringBuilder passed = new StringBuilder();
@@ -136,6 +127,10 @@ final class GraphqlQueries implements Queries {
             final String argumentName = argument.getAsJsonObject().get("name").getAsString();
             final JsonObject type = argument.getAsJsonObject().getAsJsonObject("type");
             final Object value = value(argumentName, type, entity, name);
+            if (value == null && "NON_NULL".equals(type.get("kind").getAsString())) {
+                answers.notAsked(name, "nothing known for " + argumentName);
+                return false;
+            }
             if (value != null) {
                 declared.append(declared.length() == 0 ? "" : ", ").append('$').append(argumentName).append(": ")
                         .append(written(type));
@@ -146,12 +141,7 @@ final class GraphqlQueries implements Queries {
         final String text = "query" + (declared.length() == 0 ? "" : "(" + declared + ")") + " {r: " + name
             + (passed.length() == 0 ? "" : "(" + passed + ")") + selection(query.getAsJsonObject("type"), DEPTH) + "}";
         final HttpResponse<String> response = post(text, Oap.GSON.toJsonTree(variables));
-        final JsonElement body = Oap.parse(response.body());
-        if (body instanceof JsonObject && body.getAsJsonObject().get("errors") instanceof JsonArray) {
-            final JsonObject error = body.getAsJsonObject().getAsJsonArray("errors").get(0).getAsJsonObject();
-            return String.valueOf(error.get("message"));
-        }
-        return response.statusCode() == 200 ? null : "HTTP " + response.statusCode();
+        return answers.asked(name, response.statusCode() == 200 ? Oap.error(response.body()) : "HTTP " + response.statusCode());
     }
 
     private static JsonObject named(final JsonObject type) {
@@ -283,6 +273,8 @@ final class GraphqlQueries implements Queries {
                 return required ? entity.endpointId.isEmpty() ? entity.serviceId + "_aQ==" : entity.endpointId : null;
             case "traceId":
                 return required ? names.id("skywalkingTraceId") : null;
+            case "taskID":
+                return names.id("profileTask");
             case "tagKey":
                 return query.contains("Trace") ? "http.method" : "level";
             case "name":
