@@ -73,18 +73,25 @@ else
   M2_MOUNT := "$(HOME)/.m2":/root/.m2
 endif
 
-# A recorded profile (.iprof) the native image is optimized with; unset, the image is built without one. Oracle GraalVM
-# only (docs/native-profile.md). `make fetch-profile` gets the published one, PROFILE_TAG=<timestamp> an earlier one.
+# The name docker-native gives its image, without a tag; docker-native-instrumented adds `:instrumented`
+DOCKER_IMAGE ?= skywalking-oap-native
+
+# Recorded profiles (.iprof, comma separated) the native image is optimized with; unset, the image is built without.
+# Oracle GraalVM only (docs/native-profile.md). `make fetch-profile` gets the published one, PROFILE_TAG=<timestamp> an
+# earlier one.
 PGO_PROFILE ?=
 PROFILE_TAG ?= latest
 FETCHED_PROFILE := test/profile/target/fetched/oap.iprof
 # What the last native image was built with, for the docker image's label
 BUILT_PROFILE := oap-graalvm-native/target/native-profile.txt
-ifneq ($(strip $(PGO_PROFILE)),)
-  ifeq ($(wildcard $(PGO_PROFILE)),)
-    $(error PGO_PROFILE is not a file: "$(PGO_PROFILE)")
+comma := ,
+PGO_PROFILES := $(abspath $(subst $(comma), ,$(PGO_PROFILE)))
+ifneq ($(PGO_PROFILES),)
+  PGO_MISSING := $(filter-out $(wildcard $(PGO_PROFILES)),$(PGO_PROFILES))
+  ifneq ($(PGO_MISSING),)
+    $(error PGO_PROFILE names no file: $(PGO_MISSING))
   endif
-  NATIVE_MVN_ARGS += -Dpgo.profile="$(abspath $(PGO_PROFILE))"
+  NATIVE_MVN_ARGS += -Dpgo.profile="$(subst $(eval) ,$(comma),$(PGO_PROFILES))"
 endif
 
 # The tests verify-rules runs: the precompiler's and the ones that read the compiled rules, not the ones pinned to
@@ -184,9 +191,9 @@ verify-rules:
 # Build native image (requires GraalVM JDK)
 native-image: compile
 	$(MVN) package -pl oap-graalvm-native -Pnative -DskipTests $(HOST_MVN_ARGS) $(NATIVE_MVN_ARGS)
-	@if [ -z "$(strip $(PGO_PROFILE))" ]; then echo none; \
-	else sed -n 's/^reference=//p' "$(PGO_PROFILE).properties" 2>/dev/null | grep . || \
-		echo "local@sha256:$$(sha256sum "$(PGO_PROFILE)" | cut -d' ' -f1)"; fi > $(BUILT_PROFILE)
+	@for p in $(PGO_PROFILES); do sed -n 's/^reference=//p' "$$p.properties" 2>/dev/null | grep . || \
+		echo "local@sha256:$$(sha256sum "$$p" | cut -d' ' -f1)"; done | paste -sd, - | grep . > $(BUILT_PROFILE) || \
+		echo none > $(BUILT_PROFILE)
 	@echo "native profile: $$(cat $(BUILT_PROFILE))"
 
 # The image that records a profile: slower, and it writes default.iprof when it stops (or where
@@ -201,27 +208,29 @@ docker-native-instrumented:
 		--label org.apache.skywalking.native-profile.commit="$$(git describe --always --abbrev=40 --match=NONE --dirty)" \
 		--label org.apache.skywalking.native-profile.submodule="$$(git -C skywalking rev-parse HEAD)" \
 		--label org.apache.skywalking.native-profile.graalvm="$(GRAAL_HOME_VERSION)" \
-		-t skywalking-oap-native:instrumented .
+		-t $(DOCKER_IMAGE):instrumented .
 
 # Fetch the published profile and print the timestamp and digest it is
 fetch-profile:
 	test/profile/registry.sh pull $(dir $(FETCHED_PROFILE)) $(PROFILE_TAG)
 	@echo "build with it: make native-image PGO_PROFILE=$(FETCHED_PROFILE)"
 
-# Record a profile with skywalking-oap-native:instrumented: BanyanDB, then Elasticsearch, a few minutes each. The
-# result is test/profile/target/profile/oap.iprof with its coverage report.
+# Record a profile with the instrumented image: BanyanDB, then Elasticsearch, a few minutes each. The result is
+# test/profile/target/profile/oap.iprof with its coverage report. test/profile/record.sh names the variables that
+# change the run.
 RECORD := M2_REPO="$(if $(strip $(M2_REPO)),$(abspath $(M2_REPO)))" GRAAL_HOME="$(GRAAL_HOME)" \
 	PROFILE_MVN_ARGS="$(BASE_MVN_ARGS)" test/profile/record.sh
 record-profile:
-	$(RECORD)
+	OAP_IMAGE="$${OAP_IMAGE:-$(DOCKER_IMAGE):instrumented}" $(RECORD)
 
 # Run the same traffic against an image, by default the one docker-native made, to see that it answers
 check-native-image:
-	OAP_IMAGE="$${OAP_IMAGE:-skywalking-oap-native:latest}" $(RECORD) check
+	OAP_IMAGE="$${OAP_IMAGE:-$(DOCKER_IMAGE):latest}" $(RECORD) check
 
-# What the last recording covers
+# What the profiles in PGO_PROFILE, or else the last recording, cover of the rules compiled last
 profile-coverage:
-	test/profile/coverage.py --gate test/profile/target/profile/oap.iprof
+	test/profile/coverage.py --gate $(addprefix --gaps ,$(abspath $(subst $(comma), ,$(KNOWN_GAPS)))) \
+		$(or $(PGO_PROFILES),test/profile/target/profile/oap.iprof)
 
 # Build Linux native image from macOS using Docker.
 # Java compilation is platform-independent (already done on host via `compile`).
@@ -249,7 +258,7 @@ docker-native:
 	docker build -f docker/Dockerfile.native \
 		--build-arg DIST=$$(ls oap-graalvm-native/target/oap-graalvm-native-*-native-dist.tar.gz) \
 		--label org.apache.skywalking.native-profile="$$(cat $(BUILT_PROFILE) 2>/dev/null || echo none)" \
-		-t skywalking-oap-native .
+		-t $(DOCKER_IMAGE) .
 
 # Build distro and boot OAP with BanyanDB
 boot: build-distro docker-up

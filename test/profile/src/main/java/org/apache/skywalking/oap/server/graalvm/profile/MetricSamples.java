@@ -67,8 +67,8 @@ import org.apache.skywalking.apm.network.language.agent.v3.MeterSingleValue;
 
 /**
  * The samples of upstream's MAL tests ({@code *.data.yaml}, one per rule file), each through the protocol its rules
- * listen to. A case under {@code cases/mal} replaces upstream's sample of the same rule file, for the rules that one
- * does not reach.
+ * listen to, as far as the image carries the rule file. A case under {@code cases/mal} replaces upstream's sample of
+ * the same rule file, for the rules that one does not reach.
  *
  * <p>Every value grows by itself each round, so {@code rate} and {@code increase} have something to compute, except
  * those a rule compares with {@code valueEqual}. Every file is sent for {@link #ENTITIES} services: the labels its
@@ -110,7 +110,7 @@ final class MetricSamples implements Traffic {
     private final Map<String, List<Sample>> byCatalog = new LinkedHashMap<>();
     private final List<String> zabbixKeys;
 
-    MetricSamples(final Oap oap, final Path skywalking, final Path cases) throws IOException {
+    MetricSamples(final Oap oap, final Path skywalking, final Path rules, final Path cases) throws IOException {
         this.oap = oap;
         otlp = io.opentelemetry.proto.collector.metrics.v1.MetricsServiceGrpc.newBlockingStub(oap.channel);
         final Path samples = skywalking.resolve(
@@ -120,17 +120,17 @@ final class MetricSamples implements Traffic {
         final Set<String> sampled = new HashSet<>();
         for (final Path file : files) {
             final Map<String, Object> yaml = Samples.yaml(file);
-            final String script = Samples.text(yaml.get("script"));
+            // Upstream names the rule file from its root, a case may name it as the image does
+            final String script = Samples.text(yaml.get("script")).replaceAll(".*/resources/", "");
             // A sample without the rule it is for tests a feature on a rule of its own, which the OAP does not load
             // A case of this directory comes first and stands in for upstream's
-            if (script.isEmpty() || !Files.exists(skywalking.resolve(script)) || !sampled.add(script)) {
+            if (script.isEmpty() || !Files.exists(rules.resolve(script)) || !sampled.add(script)) {
                 continue;
             }
-            final String catalog = script.replaceAll(".*/resources/([^/]+)/.*", "$1");
-            byCatalog.computeIfAbsent(catalog, k -> new ArrayList<>())
-                     .add(read(script, yaml, Files.readString(skywalking.resolve(script))));
+            byCatalog.computeIfAbsent(script.replaceAll("/.*", ""), k -> new ArrayList<>())
+                     .add(read(script, yaml, Files.readString(rules.resolve(script))));
         }
-        zabbixKeys = zabbixKeys(skywalking);
+        zabbixKeys = zabbixKeys(rules);
     }
 
     private static Sample read(final String script, final Map<String, Object> yaml, final String rule) {
@@ -169,10 +169,9 @@ final class MetricSamples implements Traffic {
         return sample;
     }
 
-    private static List<String> zabbixKeys(final Path skywalking) throws IOException {
+    private static List<String> zabbixKeys(final Path rules) throws IOException {
         final List<String> keys = new ArrayList<>();
-        for (final Path rule : Samples.files(
-            skywalking.resolve("oap-server/server-starter/src/main/resources/zabbix-rules"), ".yaml")) {
+        for (final Path rule : Samples.files(rules.resolve("zabbix-rules"), "")) {
             Samples.list(Samples.yaml(rule).get("requiredZabbixItemKeys")).forEach(key -> keys.add(Samples.text(key)));
         }
         return keys;

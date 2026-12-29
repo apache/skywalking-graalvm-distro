@@ -65,12 +65,11 @@ final class LogSamples implements Traffic {
     private final Oap oap;
     private final List<Sample> samples = new ArrayList<>();
 
-    LogSamples(final Oap oap, final Path skywalking, final Path cases) throws IOException {
+    LogSamples(final Oap oap, final Path skywalking, final Path rules, final Path cases) throws IOException {
         this.oap = oap;
         final Map<String, String> shippedLayers = new LinkedHashMap<>();
-        for (final Path rules : Samples.files(
-            skywalking.resolve("oap-server/server-starter/src/main/resources/lal"), ".yaml")) {
-            shippedLayers.putAll(layers(rules));
+        for (final Path file : Samples.files(rules.resolve("lal"), "")) {
+            shippedLayers.putAll(layers(file));
         }
         final List<Path> files = new ArrayList<>(Samples.files(skywalking.resolve(
             "oap-server/analyzer/log-analyzer/src/test/resources/scripts/lal/test-lal/oap-cases"), ".data.yaml"));

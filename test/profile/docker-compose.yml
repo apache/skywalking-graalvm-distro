@@ -100,7 +100,8 @@ services:
     environment:
       OAP_HOST: oap
       SKYWALKING: /skywalking
-      CASES: /profile/cases
+      RULES: /profile/target/rules
+      CASES: /profile/target/cases
       DURATION: "${DURATION:-300}"
 
   # The AI Sessionizer builds agent sessions out of upstream's scenarios and pushes them (see record.sh)

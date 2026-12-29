@@ -13,11 +13,14 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""What a native profile (.iprof) covers of the classes this distro compiles at build time.
+"""What a native profile (.iprof) covers of the classes an image is built with.
 
 A class the traffic never ran on data gets no profile, and the native compiler then guesses at the code of a hot zone.
 For each zone this prints how many generated classes ran at least --min-runs times, and names the ones that did not, so
 the next case to write is plain. Constructors and the methods called at boot do not count as runs.
+
+Any profile goes with any build: the published one with the classes of a rules overlay tells what it misses of them.
+The classes are those of the precompiler's generated jar of that build.
 
 known-gaps.txt lists what the traffic cannot reach, a regular expression and the reason each; --gate fails on a class
 missing from both, and on an entry that is no longer true.
@@ -71,10 +74,10 @@ def runs(profile):
     return counts
 
 
-def known_gaps(path):
+def known_gaps(paths):
     gaps = []
-    with open(path) as lines:
-        for line in lines:
+    for path in paths:
+        for line in open(path):
             if line.strip() and not line.startswith("#"):
                 pattern, reason = line.strip().split(None, 1)
                 gaps.append((re.compile(pattern), reason))
@@ -86,7 +89,7 @@ def main():
     parser.add_argument("profile", nargs="+", help=".iprof files, counted together")
     parser.add_argument("--min-runs", type=int, default=100, help="runs that count as covered (default 100)")
     parser.add_argument("--jar", help="the precompiler's generated jar (default: the one in its target directory)")
-    parser.add_argument("--gaps", default=os.path.join(HERE, "known-gaps.txt"))
+    parser.add_argument("--gaps", action="append", help="known gaps, may be repeated (default: known-gaps.txt here)")
     parser.add_argument("--gate", action="store_true", help="exit with 1 on a class missing without a known reason")
     args = parser.parse_args()
     jar = args.jar or next(iter(glob.glob(os.path.join(HERE, "../../build-tools/precompiler/target/*-generated.jar"))), None)
@@ -96,7 +99,7 @@ def main():
     total = collections.Counter()
     for profile in args.profile:
         total.update(runs(profile))
-    gaps = known_gaps(args.gaps)
+    gaps = known_gaps(args.gaps or [os.path.join(HERE, "known-gaps.txt")])
     reasons = collections.defaultdict(list)
     used = set()
     unexplained = collections.defaultdict(list)
@@ -119,8 +122,8 @@ def main():
     for zone, names in unexplained.items():
         if not names:
             continue
-        print(f"\n{zone} that ran fewer than {args.min_runs} times: write a case for them, or say why not in "
-              f"{os.path.basename(args.gaps)}")
+        print(f"\n{zone} that ran fewer than {args.min_runs} times: write a case for them, or say why not in the "
+              "known gaps")
         by_file = collections.defaultdict(list)
         for name in names:
             # <rule file>_L<line>_<rule>, for the engines that compile rule files

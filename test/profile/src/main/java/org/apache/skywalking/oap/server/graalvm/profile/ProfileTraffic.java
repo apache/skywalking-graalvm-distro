@@ -54,6 +54,8 @@ public final class ProfileTraffic {
         final long seconds = Long.parseLong(env("DURATION", "300"));
         final long queriesAfter = Long.parseLong(env("QUERIES_AFTER", "75"));
         final Path skywalking = Path.of(env("SKYWALKING", "skywalking"));
+        // The rule files the image was compiled with, as it carries them
+        final Path rules = Path.of(env("RULES", "build-tools/precompiler/target/rule-overlay/compiled-rules"));
         final Path cases = Path.of(env("CASES", "test/profile/cases"));
 
         final Names names = new Names(oap);
@@ -62,7 +64,8 @@ public final class ProfileTraffic {
         final List<Traffic> data = List.of(
             new NativeAgents(oap), new AccessLogs(oap), new KubernetesAccessLogs(oap),
             new OtlpTraces(oap, skywalking, cases),
-            new LogSamples(oap, skywalking, cases), new MetricSamples(oap, skywalking, cases), new BrowsersAndEvents(oap));
+            new LogSamples(oap, skywalking, rules, cases), new MetricSamples(oap, skywalking, rules, cases),
+            new BrowsersAndEvents(oap));
 
         final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
         final List<Counter> counters = new ArrayList<>();

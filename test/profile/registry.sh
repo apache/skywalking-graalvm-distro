@@ -19,14 +19,21 @@
 #
 #   registry.sh pull <dir> [tag]     fetch and unpack a profile (default: latest), print and record what it resolved
 #   registry.sh push <dir>           push <dir>/oap.iprof.zst straight to the registry (needs write access to it)
-#   registry.sh publish <dir>        hand the profile to the publish-native-profile workflow through a draft release
+#   registry.sh publish <dir>        apache/skywalking-graalvm-distro only: hand the profile to its workflow, which may
+#                                    push, through a draft release
+#
+# It needs nothing else of this repository, only curl, zstd and python3, so a project may call or copy it.
 #
 # NATIVE_PROFILE_REPOSITORY names another registry and repository; localhost is spoken to over plain HTTP.
 # REGISTRY_USER and REGISTRY_TOKEN log in, for a push or a private package; a public one is pulled without.
+# NATIVE_PROFILE_SOURCE is the URL of the repository a pushed profile is of, which GHCR links the package to.
 set -euo pipefail
 
-REPOSITORY=${NATIVE_PROFILE_REPOSITORY:-ghcr.io/apache/skywalking-graalvm-distro/native-profile}
-GITHUB_REPO=${NATIVE_PROFILE_GITHUB_REPO:-apache/skywalking-graalvm-distro}
+GITHUB_REPO=apache/skywalking-graalvm-distro
+OURS=ghcr.io/$GITHUB_REPO/native-profile
+REPOSITORY=${NATIVE_PROFILE_REPOSITORY:-$OURS}
+SOURCE=${NATIVE_PROFILE_SOURCE:-}
+[ "$REPOSITORY" != "$OURS" ] || SOURCE=https://github.com/$GITHUB_REPO
 REGISTRY=${REPOSITORY%%/*}
 NAME=${REPOSITORY#*/}
 case $REGISTRY in
@@ -59,7 +66,7 @@ login() {
     token=$(curl -fsS "${credentials[@]}" -G "$realm" --data-urlencode "service=$service" \
         --data-urlencode "scope=repository:$NAME:$1" |
         python3 -c 'import json, sys; t = json.load(sys.stdin); print(t.get("token") or t["access_token"])') ||
-        fail "no token for $1 on $REPOSITORY"
+        fail "no token for $1 on $REPOSITORY: REGISTRY_USER and REGISTRY_TOKEN log in"
     AUTH=(-H "Authorization: Bearer $token")
 }
 
@@ -140,18 +147,17 @@ push() {
     printf '{}' >"$work/config.json"
     upload "$work/config.json"
     upload "$dir/oap.iprof.zst"
-    python3 - "$dir" "$ANNOTATIONS" "$LAYER_TYPE" "$MANIFEST_TYPE" "$GITHUB_REPO" >"$work/manifest.json" <<'PY'
+    python3 - "$dir" "$ANNOTATIONS" "$LAYER_TYPE" "$MANIFEST_TYPE" "$SOURCE" >"$work/manifest.json" <<'PY'
 import datetime, hashlib, json, os, sys
-directory, prefix, layer_type, manifest_type, github = sys.argv[1:]
+directory, prefix, layer_type, manifest_type, source = sys.argv[1:]
 layer = os.path.join(directory, "oap.iprof.zst")
 recorded = dict(line.rstrip("\n").split("=", 1) for line in open(os.path.join(directory, "oap.iprof.properties"))
                 if "=" in line and not line.startswith("reference="))
 created = datetime.datetime.strptime(recorded["timestamp"], "%Y%m%dT%H%M%SZ").strftime("%Y-%m-%dT%H:%M:%SZ")
 annotations = {prefix + "." + key: value for key, value in recorded.items()}
-annotations.update({"org.opencontainers.image.created": created,
-                    "org.opencontainers.image.revision": recorded["commit"],
-                    "org.opencontainers.image.source": "https://github.com/" + github,
-                    "org.opencontainers.image.licenses": "Apache-2.0"})
+annotations["org.opencontainers.image.created"] = created
+if source:
+    annotations["org.opencontainers.image.source"] = source
 print(json.dumps({
     "schemaVersion": 2, "mediaType": manifest_type,
     "artifactType": "application/vnd.apache.skywalking.native-profile.v1",
@@ -174,8 +180,8 @@ PY
 publish() {
     local dir=$1 release
     check "$dir"
-    [[ $(property "$dir/oap.iprof.properties" commit) != *-dirty ]] ||
-        fail "the profile was recorded from uncommitted changes, so its commit does not tell what it is of"
+    [[ $(property "$dir/oap.iprof.properties" commit) =~ ^[0-9a-f]{40}$ ]] ||
+        fail "the profile was recorded from uncommitted changes, or does not say from which commit"
     release=native-profile-$(property "$dir/oap.iprof.properties" timestamp)
     # A draft is seen only by those who can write to the repository, and makes no git tag
     gh release create "$release" --repo "$GITHUB_REPO" --draft --title "$release" \
