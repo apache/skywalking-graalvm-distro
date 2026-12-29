@@ -233,7 +233,10 @@ case "$1" in
 esac
 ''')
         self.write("bin/swctl", "#!/bin/sh\n")
-        self.write("bin/e2e", "#!/bin/sh\necho 3 passed\n")
+        # Its helper would remove what the script has yet to read
+        self.write("bin/e2e", '''#!/bin/sh
+[ "$TESTCONTAINERS_RYUK_DISABLED" = true ] && echo 3 passed
+''')
         self.write("graal/bin/native-image-utils", "#!/bin/sh\n")
 
     def write(self, name, text):

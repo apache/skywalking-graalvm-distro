@@ -301,6 +301,9 @@ e2e_cases() {
     local dir=$1 case reason run started oaps number=0
     # Not beyond these cases: it would replace the version an E2E_SETUP names in its own file
     local -x SW_AGENT_JDK_VERSION=${SW_AGENT_JDK_VERSION:-17}
+    # The tool's helper removes the containers of a case ten seconds after it, whether they are read by then or not, and with
+    # them those of the next one
+    local -x TESTCONTAINERS_RYUK_DISABLED=true
     while read -r case reason <&3 || [ -n "$case" ]; do
         [[ -n $case && $case != \#* ]] || continue
         run=$(basename "$dir")-$(basename "$case")
