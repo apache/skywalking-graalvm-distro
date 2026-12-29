@@ -88,12 +88,14 @@ final class ProfilingTasks implements Traffic {
         final String serviceId = id(NativeAgents.service(instance)) + ".1";
         toShow.add(trace(instance, serviceId));
         if (round % 10 == 0) {
+            asyncProfilerTask = null;
+            pprofTask = null;
             final Map<String, Object> of = Map.of("s", serviceId, "i", serviceId + "_" + id(NativeAgents.instance(instance)));
             asyncProfilerTask = created("mutation($s: ID!, $i: String!) {r: createAsyncProfilerTask(asyncProfilerTaskCreationRequest: "
                 + "{serviceId: $s, serviceInstanceIds: [$i], duration: 60, events: [CPU]}) {errorReason id}}", of);
             pprofTask = created("mutation($s: ID!, $i: String!) {r: createPprofTask(pprofTaskCreationRequest: "
                 + "{serviceId: $s, serviceInstanceIds: [$i], duration: 1, events: CPU}) {errorReason id}}", of);
-        } else if (round % 10 == 1) {
+        } else if (round % 10 == 1 && pprofTask != null) {
             failed(instance - NativeAgents.INSTANCES);
         }
         if (toShow.size() > STORED_AFTER) {
@@ -107,7 +109,12 @@ final class ProfilingTasks implements Traffic {
     }
 
     private String created(final String mutation, final Map<String, ?> variables) throws Exception {
-        return Oap.text(oap.graphql(mutation, variables).getAsJsonObject("r"), "id");
+        final JsonObject task = oap.graphql(mutation, variables).getAsJsonObject("r");
+        final String id = Oap.text(task, "id");
+        if (id.isEmpty()) {
+            throw new IllegalStateException("no task created: " + Oap.text(task, "errorReason"));
+        }
+        return id;
     }
 
     private Task trace(final int instance, final String serviceId) throws Exception {

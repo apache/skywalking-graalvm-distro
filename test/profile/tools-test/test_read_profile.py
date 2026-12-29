@@ -47,6 +47,9 @@ SAMPLE = {"org.example.Sample": {"methods": [method("read", "(Ljava/lang/String;
     "2b", ("text", "tcp"), ("call", "equals", "(Ljava/lang/Object;)Z"),     # 42
     "9a 0007", "04 a7 0004", "03", "ac",                                    # 49: a value, not a way
 ], lines=[(0, 5), (7, 6), (9, 8), (13, 9), (15, 11), (40, 12), (42, 14)])]}}
+# return switch (kind) { case 5 -> true; default -> false; }
+CHOICE = {"org.example.Choice": {"methods": [method("known", "(I)Z", code=[
+    "1b", "ab 0000", "00000017 00000001 00000005 00000013", "04 a7 0004", "03 ac"], lines=[(0, 3), (20, 4), (24, 5)])]}}
 GENERATED = {"org.example.rt.Rule": {"methods": [method("execute", code=[
     ("text", "LOG_KIND"), ("call", "tagValue", "(Ljava/lang/String;)Ljava/lang/String;"), "4c",     # 0
     ("call", "isGateOn", "()Z"), "99 0003",                                                         # 7
@@ -62,7 +65,7 @@ class ReadProfileTest(unittest.TestCase):
         os.makedirs(self.path("source/src/main/java/org/example"))
         with open(self.path("source/src/main/java/org/example/Sample.java"), "w") as out:
             out.write(SOURCE)
-        jar(self.path("oap.jar"), SAMPLE)
+        jar(self.path("oap.jar"), {**SAMPLE, **CHOICE})
         jar(self.path("precompiler-1-generated.jar"), GENERATED)
         self.iprof = profile(self.path("oap.iprof"), {READ: 90_000, RULE: 80_000}, ways=[
             (READ, 4, {7: 0, 9: 50_000}), (READ, 4, {9: 40_000}), (READ, 10, {13: 0, 15: 90_000}),
@@ -84,6 +87,11 @@ class ReadProfileTest(unittest.TestCase):
         self.assertRegex(text, r"8 +if \(kind == null\) \{\n +condition null\?: goes on 0 \| to line 11 90,000")
         self.assertRegex(text, r"11 +switch \(size\(\)\) \{\n +size: to line 12 90,000 \| to line 14 0")
         self.assertNotIn("equals", text)
+
+    def test_code_shows_a_switch_that_gives_a_boolean(self):
+        self.iprof = profile(self.path("oap.iprof"), {"org.example.Choice.known(I)Z": 9}, ways=[
+            ("org.example.Choice.known(I)Z", 1, {20: 2, 24: 7})])
+        self.assertIn("condition: goes on 2 | to line 5 7", self.read("--code", "Choice")[1])
 
     def test_code_of_a_rule_shows_what_a_condition_is_made_of(self):
         code, text = self.read("--code", "Rule")
@@ -137,6 +145,11 @@ class ReadProfileTest(unittest.TestCase):
         other = profile(self.path("other.iprof"), {READ: 10_000}, ways=[(READ, 19, {40: 100, 42: 9_900})])
         self.iprof = profile(self.path("oap.iprof"), {READ: 90_000}, ways=[(READ, 4, {7: 0, 9: 90_000})])
         self.assertIn("size: to line 12 100 | to line 14 9,900; the profile: never reached", self.read("--other-load", other)[1])
+
+    def test_other_load_leaves_out_what_only_threw(self):
+        other = profile(self.path("other.iprof"), {READ: 10_000}, ways=[(READ, 10, {13: 1_000, 15: 0})])
+        self.iprof = profile(self.path("oap.iprof"), {READ: 90_000})
+        self.assertIn(" 0 conditions", " " + self.read("--other-load", other, "--nulls")[1].strip())
 
     def test_list_leaves_out_what_has_no_source_but_not_a_jar_of_the_projects_own(self):
         os.remove(self.path("source/src/main/java/org/example/Sample.java"))

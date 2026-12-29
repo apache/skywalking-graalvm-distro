@@ -168,7 +168,8 @@ def conditions(code, pool):
         if operation in IFS or operation in SWITCHES:
             jump = at + (u2(at + 1) ^ 0x8000) - 0x8000 if operation in IFS else following
             # "return a > b" is compiled to a jump over the constants 1 and 0, and takes none in the image
-            if not (code[following] in (3, 4) and code[following + 1] == 0xA7 and code[jump] in (3, 4)):
+            if operation in SWITCHES or not (code[following] in (3, 4) and code[following + 1] == 0xA7
+                                             and code[jump] in (3, 4)):
                 found[at] = Condition(following, " ".join(words[-6:]), operation in NULLS,
                                       {way for way in {following, jump} if throws(way)} if operation in IFS else set())
         if operation in ENDS:
@@ -337,7 +338,8 @@ def not_taken(code, profile, other, wanted, nulls, least):
     found, all_, known = [], 0, 0
     for (key, at), counts in other.ways.items():
         seen = profile.ways.get((key, at), {})
-        new = {way for way in counts if way >= 0 and (way not in seen or way in never(seen))}
+        new = {way for way, count in counts.items()
+               if count and way >= 0 and (way not in seen or way in never(seen))}
         all_ += sum(counts.values())
         known += sum(count for way, count in counts.items() if way not in new)
         taken = sum(counts[way] for way in new)

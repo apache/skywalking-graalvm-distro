@@ -78,7 +78,7 @@ final class EbpfAgents implements Traffic {
 
     @Override
     public int send(final int round) throws Exception {
-        if (round % 20 == 0) {
+        if (process == null || round % 20 == 0) {
             process = EBPFProcessServiceGrpc.newBlockingStub(oap.channel).withDeadlineAfter(30, TimeUnit.SECONDS)
                 .reportProcesses(EBPFProcessReportList.newBuilder().setEbpfAgentID(AGENT).addProcesses(
                     EBPFProcessProperties.newBuilder().setHostProcess(EBPFHostProcessMetadata.newBuilder().setEntity(PROCESS)

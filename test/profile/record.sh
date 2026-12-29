@@ -264,7 +264,8 @@ e2e_cases() {
                 ! grep -Eq '[1-9][0-9]* passed' "$OUT/$run-e2e.log"; then
             FAILED="$FAILED $run"
         fi
-        oaps=$(docker ps --quiet --filter "label=com.docker.compose.project=$GITHUB_RUN_ID" --filter "ancestor=$OAP_IMAGE")
+        # One that ended by itself too, for its log
+        oaps=$(docker ps --all --quiet --filter "label=com.docker.compose.project=$GITHUB_RUN_ID" --filter "ancestor=$OAP_IMAGE")
         if [ -n "$oaps" ]; then
             collect "$run" "$OUT/$run-e2e.log" $oaps
         else
