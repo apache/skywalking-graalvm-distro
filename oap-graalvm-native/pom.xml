@@ -55,7 +55,7 @@
     </dependencies>
 
     <profiles>
-        <!-- GraalVM's default CPUs with AES instructions: without them TLS encrypts in Java code, 70 times slower -->
+        <!-- GraalVM's default CPUs, with the instructions for AES-GCM: without them TLS encrypts in Java code -->
         <profile>
             <id>native-cpu-amd64</id>
             <activation>

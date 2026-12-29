@@ -105,7 +105,8 @@ All receivers are included:
 The same settings as upstream. gRPC TLS runs on the JDK TLS provider instead of OpenSSL
 (`netty_tcnative`): the distro replaces `DynamicSslContext` with a `SslProvider.JDK` copy.
 So the native image encrypts with the CPU's AES instructions only when it is compiled for CPUs that have them, which the
-build does (`-march=haswell` on amd64, `armv8.1-a+aes` on arm64). On a CPU without them, the binary says so and exits.
+build does (`-march=haswell` on amd64, `armv8.1-a+aes` on arm64). On a CPU without them, the binary names the features it
+needs and exits.
 
 | Endpoint | Settings | Status |
 |----------|----------|--------|
