@@ -220,7 +220,7 @@ working directory when it is stopped with `SIGTERM`.
 all `com.oracle.svm.core` classes of a garbage collector, the two images were built with different ones.
 
 The second prints the conditions that went a way in that load which the recording never took, such as those behind a setting
-that no scenario has.
+that no scenario has. Record both with images of the same build: a condition is known by its place in the bytecode.
 
 ### Adding a Case
 
@@ -234,7 +234,7 @@ that no scenario has.
 | a receiver | a `Traffic` class; its name goes into `TRAFFIC` |
 | an OAL metric whose dispatcher ran | the value its `filter` asks for, in the traffic that has the source |
 | a DAO method | a query that reaches it: look for its callers |
-| a way of a condition, seen with `make read-profile` | what decides it: the shape of the data, a setting of the scenario, or the state, such as names that repeat |
+| a way of a condition, seen with `make read-profile` | what decides it: the shape of the data, a setting of the scenario, or the state, such as names that repeat or a stream that stays open |
 
 A **query API** needs a request per handler method, with parameters that find data, so its traffic must run in the same
 scenario. Variables such as `${service}` are filled with what the OAP has (`HttpQueries` lists them); `${duration}` is a

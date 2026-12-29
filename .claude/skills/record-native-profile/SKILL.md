@@ -113,7 +113,7 @@ At every condition, switch and call of an interface on the way, ask **what decid
 | the shape of the data | a number sent as integer or double, the protocol, a gateway instead of a sidecar, an attribute that is there or not | the data of a case or the `Traffic` class |
 | a setting | the sample rate, how indices are cut | `compose.yml` of a scenario |
 | a provider or an SPI | the storage, the analyzers in use | `STORAGES`, `compose.yml` |
-| the state | the first time a service is seen and every time after, a cache hit, a full batch, the next minute, another node | names that repeat, the rate, `DURATION`, the scenario `cluster` |
+| the state | the first time a service is seen and every time after, a cache hit, a full batch, the next minute, a stream that stays open or one for each message, another node | names that repeat, the rate, `DURATION`, streams kept as the senders keep them, the scenario `cluster` |
 | the question | the step, the order, a condition given or left out | a query |
 | a failure | null, a malformed input, a full queue | nowhere, or a few percent |
 
@@ -296,7 +296,8 @@ go back to step 3. Unknown methods that are nearly all `com.oracle.svm.core.g1` 
 have different garbage collectors.
 
 The second names the conditions that went a way in that load which no scenario ever took. It is the sharper of the two: all
-methods can be known, and a setting or a shape of data still missing. Judge each as in step 3. This is also the quickest
+methods can be known, and a setting or a shape of data still missing. Judge each as in step 3. Both have to be recorded with
+images of the same build, or conditions that only moved are listed too. This is also the quickest
 way to find what a deployment does that nobody thought of when reading the code.
 
 ## 6. Build and check an image

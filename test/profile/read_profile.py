@@ -22,7 +22,8 @@ way the code that ran went, so that a case can be written for the way it never t
   without --code             the conditions that ran --min-runs times and always went one way, those run most first.
                              --in <regular expression> takes the classes of one path
   --other-load <iprof>       of a load nobody recorded for, the conditions that went --min-taken times a way the profiles
-                             never saw, and the share of all its ways that they know
+                             never saw, and the share of all its ways that they know. Of an image of the same build: a
+                             condition is known by its place in the bytecode
 
 A condition is shown by its line, and by what it is made of: the calls, fields and strings before it. That is all there
 is for a class generated from a rule, whose source is in the generated jar, next to the class. The list has the classes
