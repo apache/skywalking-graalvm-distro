@@ -1,0 +1,55 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Upstream's promql e2e requests, over the services of the recording
+defaults:
+  port: 9090
+requests:
+  - path: /api/v1/status/buildinfo
+  - path: /api/v1/metadata
+    params: {metric: service_cpm, limit: 10}
+  - path: /api/v1/labels
+    params: {'match[]': service_percentile, start: '${start}', end: '${end}'}
+  - path: /api/v1/label/__name__/values
+  - path: /api/v1/label/service/values
+    params: {'match[]': 'service_traffic{layer="GENERAL",service=~"agent.*"}', start: '${start}', end: '${end}'}
+  - path: /api/v1/label/service_instance/values
+    params: {'match[]': 'instance_traffic{layer="GENERAL", service="${service}"}', start: '${start}', end: '${end}'}
+  - path: /api/v1/label/endpoint/values
+    params: {'match[]': 'endpoint_traffic{layer="GENERAL", service="${service}", keyword="GET"}'}
+  - path: /api/v1/series
+    params: {'match[]': 'service_traffic{layer="GENERAL"}', start: '${start}', end: '${end}'}
+  - path: /api/v1/series
+    params: {'match[]': 'instance_traffic{layer="GENERAL", service="${service}"}', start: '${start}', end: '${end}'}
+  - path: /api/v1/series
+    params: {'match[]': service_cpm, start: '${start}', end: '${end}'}
+  - path: /api/v1/query
+    params: {query: 'service_sla{service="${service}", layer="GENERAL"}'}
+  - path: /api/v1/query
+    params: {query: 'service_percentile{service="${service}", layer="GENERAL", p="50,75,90"}[15m]'}
+  - path: /api/v1/query
+    params: {query: 'service_cpm{layer="GENERAL",top_n="10", order="DES"}'}
+  - path: /api/v1/query
+    params: {query: 'service_sla{service="${service}", layer="GENERAL"} / 100 > 95'}
+  - path: /api/v1/query_range
+    params: {query: 'service_cpm{service="${service}", layer="GENERAL"}', start: '${start}', end: '${end}', step: '60'}
+  - path: /api/v1/query_range
+    params: {query: 'sum(service_percentile{service="${service}", layer="GENERAL"}) by (p)', start: '${start}', end: '${end}', step: '60'}
+  - path: /api/v1/query_range
+    params: {query: 'service_instance_cpm{service="${service}", service_instance="${instance}", layer="GENERAL"} * 2', start: '${start}', end: '${end}', step: '60'}
+  - path: /api/v1/query_range
+    params: {query: 'endpoint_cpm{service="${service}", endpoint="${endpoint}", layer="GENERAL"}', start: '${start}', end: '${end}', step: '60'}
+  - path: /api/v1/format_query
+    params: {query: 'service_cpm{service="${service}"}'}

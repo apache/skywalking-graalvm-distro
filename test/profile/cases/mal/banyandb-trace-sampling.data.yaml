@@ -1,0 +1,228 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+script: oap-server/server-starter/src/main/resources/otel-rules/banyandb/banyandb-trace-sampling.yaml
+input:
+  banyandb_trace_pipeline_sampler_active_count:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace'}
+      value: 10.0
+  banyandb_trace_tst_pipeline_traces_dropped:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace'}
+      value: 10.0
+  banyandb_trace_tst_pipeline_traces_evaluated:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace'}
+      value: 40.0
+  banyandb_trace_pipeline_sampler_load_failed:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', name: 'latency-sampler', reason: 'timeout'}
+      value: 10.0
+  banyandb_trace_pipeline_sampler_register_total:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', result: 'success'}
+      value: 10.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', result: 'error'}
+      value: 15.0
+  banyandb_trace_pipeline_sampler_update_total:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', result: 'success'}
+      value: 10.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', result: 'error'}
+      value: 15.0
+  banyandb_trace_pipeline_sampler_remove_total:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace'}
+      value: 10.0
+  banyandb_trace_tst_pipeline_plugin_executions:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'latency-sampler', result: 'success'}
+      value: 10.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'latency-sampler', result: 'error'}
+      value: 15.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'error-sampler', result: 'success'}
+      value: 20.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'error-sampler', result: 'error'}
+      value: 25.0
+  banyandb_trace_tst_pipeline_plugin_execution_duration_seconds:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '0.001', plugin_name: 'latency-sampler', result: 'success'}
+      value: 10.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '0.001', plugin_name: 'latency-sampler', result: 'error'}
+      value: 15.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '0.001', plugin_name: 'error-sampler', result: 'success'}
+      value: 20.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '0.001', plugin_name: 'error-sampler', result: 'error'}
+      value: 25.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '0.01', plugin_name: 'latency-sampler', result: 'success'}
+      value: 30.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '0.01', plugin_name: 'latency-sampler', result: 'error'}
+      value: 35.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '0.01', plugin_name: 'error-sampler', result: 'success'}
+      value: 40.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '0.01', plugin_name: 'error-sampler', result: 'error'}
+      value: 45.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '0.1', plugin_name: 'latency-sampler', result: 'success'}
+      value: 50.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '0.1', plugin_name: 'latency-sampler', result: 'error'}
+      value: 55.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '0.1', plugin_name: 'error-sampler', result: 'success'}
+      value: 60.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '0.1', plugin_name: 'error-sampler', result: 'error'}
+      value: 65.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '1', plugin_name: 'latency-sampler', result: 'success'}
+      value: 70.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '1', plugin_name: 'latency-sampler', result: 'error'}
+      value: 75.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '1', plugin_name: 'error-sampler', result: 'success'}
+      value: 80.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '1', plugin_name: 'error-sampler', result: 'error'}
+      value: 85.0
+  banyandb_trace_tst_pipeline_plugin_execution_duration_seconds_sum:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'latency-sampler', result: 'success'}
+      value: 10.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'latency-sampler', result: 'error'}
+      value: 15.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'error-sampler', result: 'success'}
+      value: 20.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'error-sampler', result: 'error'}
+      value: 25.0
+  banyandb_trace_tst_pipeline_plugin_execution_duration_seconds_count:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'latency-sampler', result: 'success'}
+      value: 10.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'latency-sampler', result: 'error'}
+      value: 15.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'error-sampler', result: 'success'}
+      value: 20.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'error-sampler', result: 'error'}
+      value: 25.0
+  banyandb_trace_tst_pipeline_plugin_batches:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', result: 'success'}
+      value: 10.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', result: 'error'}
+      value: 15.0
+  banyandb_trace_tst_pipeline_plugin_batch_traces:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '0.001', result: 'success'}
+      value: 10.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '0.001', result: 'error'}
+      value: 15.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '0.01', result: 'success'}
+      value: 20.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '0.01', result: 'error'}
+      value: 25.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '0.1', result: 'success'}
+      value: 30.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '0.1', result: 'error'}
+      value: 35.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '1', result: 'success'}
+      value: 40.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '1', result: 'error'}
+      value: 45.0
+  banyandb_trace_tst_pipeline_traces_retained:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace'}
+      value: 10.0
+  banyandb_trace_tst_pipeline_traces_immature:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace'}
+      value: 10.0
+  banyandb_trace_tst_pipeline_oversized_traces_bypassed:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace'}
+      value: 10.0
+  banyandb_trace_tst_pipeline_ambiguous:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace'}
+      value: 10.0
+  banyandb_trace_tst_pipeline_plugin_errors:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', reason: 'timeout'}
+      value: 10.0
+  banyandb_trace_tst_pipeline_plugin_link_bypasses:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'latency-sampler', reason: 'timeout'}
+      value: 10.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'error-sampler', reason: 'timeout'}
+      value: 15.0
+  banyandb_trace_tst_pipeline_guard_bloom_probes:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace'}
+      value: 10.0
+  banyandb_trace_tst_pipeline_guard_deferred:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace'}
+      value: 10.0
+  banyandb_trace_tst_pipeline_guard_budget_exhausted:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace'}
+      value: 10.0
+  banyandb_trace_tst_pipeline_guard_publication_rejected:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace'}
+      value: 10.0
+  banyandb_trace_tst_pipeline_guard_lossless_retry:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace'}
+      value: 10.0
+  banyandb_trace_tst_pipeline_guard_bypassed:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace'}
+      value: 10.0
+  banyandb_trace_tst_pipeline_sidx_pruned:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace'}
+      value: 10.0
+  banyandb_trace_pipeline_plugin_trace_sampler_decisions_total:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'latency-sampler', verdict: 'keep', rule: 'slow-segment'}
+      value: 10.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'latency-sampler', verdict: 'drop', rule: 'slow-segment'}
+      value: 15.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'error-sampler', verdict: 'keep', rule: 'slow-segment'}
+      value: 20.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'error-sampler', verdict: 'drop', rule: 'slow-segment'}
+      value: 25.0
+  banyandb_trace_pipeline_plugin_trace_sampler_rows_total:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'latency-sampler'}
+      value: 10.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'error-sampler'}
+      value: 15.0
+  banyandb_trace_pipeline_plugin_trace_sampler_rows_dropped_total:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'latency-sampler', rule: 'slow-segment'}
+      value: 10.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'error-sampler', rule: 'slow-segment'}
+      value: 15.0
+  banyandb_trace_pipeline_plugin_trace_sampler_row_count_unavailable_total:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'latency-sampler'}
+      value: 10.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'error-sampler'}
+      value: 15.0
+  banyandb_trace_tst_pipeline_merges_ceiling_reached:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', lane: 'fast'}
+      value: 10.0
+  banyandb_trace_tst_pipeline_traces_retained_by_ceiling:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace'}
+      value: 10.0
+  banyandb_trace_tst_pipeline_drop_set_entries:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '0.001', lane: 'fast'}
+      value: 10.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '0.01', lane: 'fast'}
+      value: 15.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '0.1', lane: 'fast'}
+      value: 20.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', le: '1', lane: 'fast'}
+      value: 25.0
+  banyandb_trace_tst_pipeline_drop_set_budget_bytes:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace'}
+      value: 10.0
+  banyandb_trace_pipeline_finalize_rounds:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace'}
+      value: 10.0
+  banyandb_trace_pipeline_finalize_terminal:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace'}
+      value: 10.0
+  banyandb_trace_pipeline_plugin_telemetry_series_rejected_total:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'latency-sampler'}
+      value: 10.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'error-sampler'}
+      value: 15.0
+  banyandb_trace_pipeline_plugin_log_dropped_total:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'latency-sampler'}
+      value: 10.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'error-sampler'}
+      value: 15.0
+  banyandb_trace_pipeline_plugin_telemetry_panic_total:
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'latency-sampler'}
+      value: 10.0
+    - labels: {cluster: 'banyandb-sampling', group: 'sw_trace', plugin_name: 'error-sampler'}
+      value: 15.0

@@ -1,0 +1,81 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Upstream has no sample of these two rules. In the format of its oap-cases files: the rule, then one or more logs.
+envoy-ai-gateway-llm-access-log:
+  # Kept: an upstream error
+  - service: ai-gateway
+    body-type: text
+    body: 'POST /v1/chat/completions 500'
+    source-attributes:
+      service.layer: ENVOY_AI_GATEWAY
+      service.instance.id: aigw-1
+    tags:
+      gen_ai.request.model: gpt-4o
+      gen_ai.provider.name: openai
+      gen_ai.usage.input_tokens: '-'
+      gen_ai.usage.output_tokens: '-'
+      response_code: '500'
+      upstream_transport_failure_reason: '-'
+  # Kept: many tokens
+  - service: ai-gateway
+    body-type: text
+    body: 'POST /v1/chat/completions 200'
+    source-attributes:
+      service.layer: ENVOY_AI_GATEWAY
+      service.instance.id: aigw-1
+    tags:
+      gen_ai.request.model: gpt-4o
+      gen_ai.provider.name: openai
+      gen_ai.usage.input_tokens: '9500'
+      gen_ai.usage.output_tokens: '900'
+      response_code: '200'
+      upstream_transport_failure_reason: '-'
+  # Dropped, as most are
+  - service: ai-gateway
+    body-type: text
+    body: 'POST /v1/chat/completions 200'
+    source-attributes:
+      service.layer: ENVOY_AI_GATEWAY
+      service.instance.id: aigw-1
+    tags:
+      gen_ai.request.model: gpt-4o
+      gen_ai.provider.name: openai
+      gen_ai.usage.input_tokens: '120'
+      gen_ai.usage.output_tokens: '80'
+      response_code: '200'
+      upstream_transport_failure_reason: '-'
+
+envoy-ai-gateway-mcp-access-log:
+  - service: ai-gateway
+    body-type: text
+    body: 'POST /mcp 503'
+    source-attributes:
+      service.layer: ENVOY_AI_GATEWAY
+      service.instance.id: aigw-1
+    tags:
+      mcp.method.name: tools/call
+      mcp.provider.name: github
+      response_code: '503'
+  - service: ai-gateway
+    body-type: text
+    body: 'POST /mcp 200'
+    source-attributes:
+      service.layer: ENVOY_AI_GATEWAY
+      service.instance.id: aigw-1
+    tags:
+      mcp.method.name: tools/list
+      mcp.provider.name: github
+      response_code: '200'

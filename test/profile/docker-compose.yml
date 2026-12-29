@@ -1,0 +1,105 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# What record.sh starts for every scenario: a storage (one of the two profiles), the instrumented OAP and the traffic. A
+# scenario's compose.yml is merged on top, for the OAP's settings and for services of its own; relative paths in it start
+# here. What the traffic has to wait for is in its depends_on. CPU and memory are limited so a recording is alike from
+# machine to machine; the *_CPUSET variables also pin each part to CPUs of its own.
+x-limits: &limits
+  cpuset: "${LOAD_CPUSET:-}"
+  networks: [profile]
+
+services:
+  banyandb:
+    <<: *limits
+    profiles: [banyandb]
+    image: "ghcr.io/apache/skywalking-banyandb:${SW_BANYANDB_COMMIT}"
+    command: standalone --stream-root-path /tmp/stream-data --measure-root-path /tmp/measure-data --property-root-path /tmp/property-data --trace-root-path /tmp/trace-data
+    cpuset: "${STORAGE_CPUSET:-}"
+    cpus: 4
+    mem_limit: 8g
+    healthcheck:
+      test: ["CMD", "sh", "-c", "nc -nz 127.0.0.1 17912"]
+      interval: 5s
+      timeout: 60s
+      retries: 60
+
+  elasticsearch:
+    <<: *limits
+    profiles: [elasticsearch]
+    image: "elastic/elasticsearch:${ES_VERSION:-9.3.0}"
+    cpuset: "${STORAGE_CPUSET:-}"
+    cpus: 4
+    mem_limit: 8g
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms3g -Xmx3g
+      cluster.routing.allocation.disk.threshold_enabled: "false"
+      thread_pool.write.queue_size: "10000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs localhost:9200/_cluster/health || exit 1"]
+      interval: 5s
+      timeout: 60s
+      retries: 60
+
+  oap:
+    <<: *limits
+    image: "${OAP_IMAGE:-skywalking-oap-native:instrumented}"
+    cpuset: "${OAP_CPUSET:-}"
+    cpus: 8
+    mem_limit: 12g
+    # The profile is written on SIGTERM, which takes some seconds
+    stop_grace_period: 5m
+    environment:
+      JAVA_OPTS: "-Xmx6g"
+      SW_STORAGE: "${STORAGE:-banyandb}"
+      SW_STORAGE_BANYANDB_TARGETS: banyandb:17912
+      SW_STORAGE_ES_CLUSTER_NODES: elasticsearch:9200
+      SW_CONFIGURATION: none
+      SW_HEALTH_CHECKER: default
+      SW_TELEMETRY: prometheus
+    healthcheck:
+      test: ["CMD-SHELL", "nc -nz 127.0.0.1 11800 || exit 1"]
+      interval: 5s
+      timeout: 60s
+      retries: 60
+
+  traffic:
+    <<: *limits
+    profiles: [traffic]
+    image: "${JRE_IMAGE:-eclipse-temurin:25-jre}"
+    cpus: 4
+    mem_limit: 4g
+    command: ["java", "-Xmx2g", "-cp", "/profile/target/classes:/profile/target/lib/*:/recording/${RUN}/lib/*", "org.apache.skywalking.oap.server.graalvm.profile.ProfileTraffic"]
+    volumes:
+      - .:/profile:ro
+      - "${RECORDING}:/recording:ro"
+      - ../../skywalking:/skywalking:ro
+    environment:
+      OAP_HOST: oap
+      SKYWALKING: /skywalking
+      RULES: /recording/rules
+      CASES: "/recording/${RUN}/cases"
+      TRAFFIC: "${TRAFFIC:-}"
+      DURATION: "${DURATION:-300}"
+      RATE: "${RATE:-1}"
+      ALL_ANSWER: "${ALL_ANSWER:-false}"
+    depends_on:
+      oap:
+        condition: service_healthy
+
+networks:
+  profile:

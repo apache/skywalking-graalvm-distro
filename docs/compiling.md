@@ -139,6 +139,10 @@ from ARMv8.1 with AES and PMULL. A virtual machine may hide some of them. `make 
 MVN_ARGS=-Dnative.march=<type>` compiles it for others; `native-image -march=list` prints the types. For a type without the
 AES instructions, it encrypts AES-GCM in Java code: 47 MB/s of an amd64 core instead of 3,175, in 16 KB records.
 
+With Oracle GraalVM, the image can be optimized with a profile recorded under a typical load
+(`make fetch-profile`, then `make native-image PGO_PROFILE=<file>`); see
+[Building with a Recorded Profile](native-profile.md).
+
 ### Cross-Compiling for Linux on macOS
 
 If you are on macOS and need a Linux native binary (e.g., for Docker):

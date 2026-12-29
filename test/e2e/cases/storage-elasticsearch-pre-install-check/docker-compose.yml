@@ -30,7 +30,7 @@ services:
   # Starts together with the init OAP, as the OAP pods of the Helm chart do, and waits for its tables.
   # It publishes no port: the e2e tool waits for a published one, also on an OAP that has exited.
   oap-no-init: &oap
-    image: skywalking-oap-native:latest
+    image: "${OAP_IMAGE:-skywalking-oap-native:latest}"
     networks:
       - e2e
     environment: &no-init

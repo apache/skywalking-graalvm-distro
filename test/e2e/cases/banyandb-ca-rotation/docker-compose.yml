@@ -38,7 +38,7 @@ services:
       - e2e
 
   oap:
-    image: skywalking-oap-native:latest
+    image: "${OAP_IMAGE:-skywalking-oap-native:latest}"
     expose:
       - 11800
       - 12800

@@ -3,6 +3,7 @@ target/
 gen/
 dependency-reduced-pom.xml
 *.class
+__pycache__/
 
 # IDE
 .idea/

@@ -22,7 +22,7 @@ services:
       - 17912
 
   oap:
-    image: skywalking-oap-native:latest
+    image: "${OAP_IMAGE:-skywalking-oap-native:latest}"
     volumes:
       - ../../../../skywalking/test/e2e-v2/cases/simple/ssl/certs:/skywalking/certs
     expose:

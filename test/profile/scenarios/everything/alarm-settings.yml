@@ -1,0 +1,50 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# A rule for each way to choose what it watches. The first fires, so there are alarms to store and to ask for.
+rules:
+  service_resp_time_rule:
+    expression: sum(service_resp_time > 10) >= 1
+    include-names-regex: "agent::shop-.*"
+    period: 10
+    silence-period: 3
+    message: Response time of {name} is above 10 ms
+    tags:
+      level: WARNING
+  service_sla_rule:
+    expression: sum(service_sla < 9000) >= 2
+    exclude-names-regex: "mesh-.*"
+    period: 10
+    message: Success rate of {name} is below 90%
+    tags:
+      level: CRITICAL
+      receivers: lisi
+  service_percentile_rule:
+    expression: sum(service_percentile{p='99'} > 5000) >= 3
+    include-names:
+      - agent::shop-1
+      - agent::shop-2
+    period: 10
+    message: One in a hundred requests to {name} takes more than 5 s
+  endpoint_resp_time_rule:
+    expression: avg(endpoint_resp_time) > 10000
+    exclude-names:
+      - GET:/health in agent::shop-1
+    period: 10
+    message: Response time of {name} is above 10 s
+  service_instance_resp_time_rule:
+    expression: sum(service_instance_resp_time > 5000) >= 2
+    period: 10
+    message: Response time of {name} is above 5 s

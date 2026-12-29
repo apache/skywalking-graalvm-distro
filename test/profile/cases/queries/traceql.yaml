@@ -1,0 +1,52 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# TraceQL over the OTLP traces, as Grafana's Tempo data source asks.
+defaults:
+  port: 3200
+requests:
+  - path: /otlp/api/status/buildinfo
+  - path: /otlp/api/search/tags
+    params: {start: '${start}', end: '${end}'}
+  - path: /otlp/api/v2/search/tags
+    params: {start: '${start}', end: '${end}'}
+  - path: /otlp/api/v2/search/tag/resource.service.name/values
+    params: {start: '${start}', end: '${end}'}
+  - path: /otlp/api/v2/search/tag/status/values
+    params: {start: '${start}', end: '${end}'}
+  # The names of the spans and of the called services, of one service
+  - path: /otlp/api/v2/search/tag/name/values
+    params: {q: '{resource.service.name="frontend"}', start: '${start}', end: '${end}'}
+  - path: /otlp/api/v2/search/tag/resource.remote.service/values
+    params: {q: '{resource.service.name="frontend"}', start: '${start}', end: '${end}'}
+  - path: /otlp/api/v2/search/tag/span.http.method/values
+    params: {start: '${start}', end: '${end}'}
+  - path: /otlp/api/search
+    params: {q: '{resource.service.name="frontend"}', start: '${start}', end: '${end}', limit: 20}
+  - path: /otlp/api/search
+    params: {q: '{duration>1ms}', start: '${start}', end: '${end}', limit: 20}
+  - path: /otlp/api/search
+    params: {q: '{resource.service.name="frontend" && kind=server}', start: '${start}', end: '${end}', limit: 20}
+  # Attributes, which are compared with what each span and its resource have
+  - path: /otlp/api/search
+    params: {q: '{resource.service.name="frontend" && span.http.request.method="GET"}', start: '${start}', end: '${end}', limit: 20}
+  - path: /otlp/api/search
+    params: {q: '{resource.service.namespace="opentelemetry-demo"}', start: '${start}', end: '${end}', limit: 20}
+  - path: /otlp/api/v2/traces/${otlpTraceId}
+  - path: /otlp/ready
+  - path: /otlp/api/echo
+  - path: /otlp/api/search/tag/resource.service.name/values
+    params: {start: '${start}', end: '${end}'}
+  - path: /otlp/api/traces/${otlpTraceId}
