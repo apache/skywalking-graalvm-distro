@@ -24,15 +24,18 @@
 #
 # It needs nothing else of this repository, only curl, zstd and python3, so a project may call or copy it.
 #
-# NATIVE_PROFILE_REPOSITORY names another registry and repository; localhost is spoken to over plain HTTP.
+# PROFILE_REPOSITORY names another registry and repository; localhost is spoken to over plain HTTP.
 # REGISTRY_USER and REGISTRY_TOKEN log in, for a push or a private package; a public one is pulled without.
-# NATIVE_PROFILE_SOURCE is the URL of the repository a pushed profile is of, which GHCR links the package to.
+# PROFILE_SOURCE is the URL of the repository a pushed profile is of, which GHCR links the package to.
 set -euo pipefail
 
 GITHUB_REPO=apache/skywalking-graalvm-distro
-OURS=ghcr.io/$GITHUB_REPO/native-profile
-REPOSITORY=${NATIVE_PROFILE_REPOSITORY:-$OURS}
-SOURCE=${NATIVE_PROFILE_SOURCE:-}
+# Also in the Makefile and record.sh, for the labels, and in the workflow
+ARTIFACT=compiling-policy
+WORKFLOW=publish-$ARTIFACT.yml
+OURS=ghcr.io/$GITHUB_REPO/$ARTIFACT
+REPOSITORY=${PROFILE_REPOSITORY:-$OURS}
+SOURCE=${PROFILE_SOURCE:-}
 [ "$REPOSITORY" != "$OURS" ] || SOURCE=https://github.com/$GITHUB_REPO
 REGISTRY=${REPOSITORY%%/*}
 NAME=${REPOSITORY#*/}
@@ -40,9 +43,10 @@ case $REGISTRY in
     localhost | localhost:* | 127.0.0.1:*) API=http://$REGISTRY/v2/$NAME ;;
     *) API=https://$REGISTRY/v2/$NAME ;;
 esac
-LAYER_TYPE=application/vnd.apache.skywalking.native-profile.v1+zstd
+ARTIFACT_TYPE=application/vnd.apache.skywalking.$ARTIFACT.v1
+LAYER_TYPE=$ARTIFACT_TYPE+zstd
 MANIFEST_TYPE=application/vnd.oci.image.manifest.v1+json
-ANNOTATIONS=org.apache.skywalking.native-profile
+ANNOTATIONS=org.apache.skywalking.$ARTIFACT
 TIMESTAMP='^[0-9]{8}T[0-9]{6}Z$'
 
 fail() {
@@ -50,24 +54,26 @@ fail() {
     exit 1
 }
 
-digest() { sha256sum "$1" | cut -d' ' -f1; }
+# macOS has shasum
+digest() { (sha256sum "$1" 2>/dev/null || shasum -a 256 "$1") | cut -d' ' -f1; }
 
 property() { sed -n "s/^$2=//p" "$1" | head -1; }
 
 # The authorization header of a registry that asks for one, by the token endpoint its 401 names
-AUTH=()
+# Never empty: bash 3.2, the one of macOS, takes an empty array for an unset variable
+AUTH=(-H "User-Agent: registry.sh")
 login() {
-    local challenge realm service token credentials=()
+    local challenge realm service token credentials=("${AUTH[@]}")
     challenge=$(curl -sS -o /dev/null -D - "${API%"/$NAME"}/" | tr -d '\r' | grep -i '^www-authenticate:' || true)
     [ -n "$challenge" ] || return 0
     realm=$(sed -n 's/.*realm="\([^"]*\)".*/\1/p' <<<"$challenge")
     service=$(sed -n 's/.*service="\([^"]*\)".*/\1/p' <<<"$challenge")
-    [ -z "${REGISTRY_TOKEN:-}" ] || credentials=(-u "${REGISTRY_USER:-token}:$REGISTRY_TOKEN")
+    [ -z "${REGISTRY_TOKEN:-}" ] || credentials+=(-u "${REGISTRY_USER:-token}:$REGISTRY_TOKEN")
     token=$(curl -fsS "${credentials[@]}" -G "$realm" --data-urlencode "service=$service" \
         --data-urlencode "scope=repository:$NAME:$1" |
-        python3 -c 'import json, sys; t = json.load(sys.stdin); print(t.get("token") or t["access_token"])') ||
-        fail "no token for $1 on $REPOSITORY: REGISTRY_USER and REGISTRY_TOKEN log in"
-    AUTH=(-H "Authorization: Bearer $token")
+        python3 -c 'import json, sys; t = json.load(sys.stdin); print(t.get("token") or t["access_token"])' 2>/dev/null) ||
+        fail "no token for $1 on $REPOSITORY: it does not exist, or REGISTRY_USER and REGISTRY_TOKEN have to log in"
+    AUTH+=(-H "Authorization: Bearer $token")
 }
 
 pull() {
@@ -147,9 +153,9 @@ push() {
     printf '{}' >"$work/config.json"
     upload "$work/config.json"
     upload "$dir/oap.iprof.zst"
-    python3 - "$dir" "$ANNOTATIONS" "$LAYER_TYPE" "$MANIFEST_TYPE" "$SOURCE" >"$work/manifest.json" <<'PY'
+    python3 - "$dir" "$ANNOTATIONS" "$ARTIFACT_TYPE" "$LAYER_TYPE" "$MANIFEST_TYPE" "$SOURCE" >"$work/manifest.json" <<'PY'
 import datetime, hashlib, json, os, sys
-directory, prefix, layer_type, manifest_type, source = sys.argv[1:]
+directory, prefix, artifact_type, layer_type, manifest_type, source = sys.argv[1:]
 layer = os.path.join(directory, "oap.iprof.zst")
 recorded = dict(line.rstrip("\n").split("=", 1) for line in open(os.path.join(directory, "oap.iprof.properties"))
                 if "=" in line and not line.startswith("reference="))
@@ -160,7 +166,7 @@ if source:
     annotations["org.opencontainers.image.source"] = source
 print(json.dumps({
     "schemaVersion": 2, "mediaType": manifest_type,
-    "artifactType": "application/vnd.apache.skywalking.native-profile.v1",
+    "artifactType": artifact_type,
     "config": {"mediaType": "application/vnd.oci.empty.v1+json", "size": 2,
                "digest": "sha256:" + hashlib.sha256(b"{}").hexdigest()},
     "layers": [{"mediaType": layer_type, "size": os.path.getsize(layer),
@@ -182,14 +188,14 @@ publish() {
     check "$dir"
     [[ $(property "$dir/oap.iprof.properties" commit) =~ ^[0-9a-f]{40}$ ]] ||
         fail "the profile was recorded from uncommitted changes, or does not say from which commit"
-    release=native-profile-$(property "$dir/oap.iprof.properties" timestamp)
+    release=$ARTIFACT-$(property "$dir/oap.iprof.properties" timestamp)
     # A draft is seen only by those who can write to the repository, and makes no git tag
     gh release create "$release" --repo "$GITHUB_REPO" --draft --title "$release" \
-        --notes "Handed to the publish-native-profile workflow, which deletes this draft." \
+        --notes "Handed to the workflow $WORKFLOW, which deletes this draft." \
         "$dir/oap.iprof.zst" "$dir/oap.iprof.properties"
-    gh workflow run publish-native-profile.yml --repo "$GITHUB_REPO" \
+    gh workflow run "$WORKFLOW" --repo "$GITHUB_REPO" \
         -f release="$release" -f sha256="$(digest "$dir/oap.iprof.zst")"
-    echo "the workflow pushes it: gh run list --repo $GITHUB_REPO --workflow publish-native-profile.yml"
+    echo "the workflow pushes it: gh run list --repo $GITHUB_REPO --workflow $WORKFLOW"
 }
 
 [ $# -ge 2 ] || fail "usage: registry.sh pull <dir> [tag] | push <dir> | publish <dir>"

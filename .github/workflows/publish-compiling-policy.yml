@@ -15,13 +15,13 @@
 # Copies a recorded native profile from a draft release to GHCR, under its timestamp and `latest`, and deletes the
 # draft. Started by `test/profile/registry.sh publish`, for those who can write to the repository but not to its
 # packages (docs/native-profile.md).
-name: Publish Native Profile
+name: Publish Compiling Policy
 
 on:
   workflow_dispatch:
     inputs:
       release:
-        description: 'Draft release with the profile (native-profile-<UTC timestamp>)'
+        description: 'Draft release with the profile (compiling-policy-<UTC timestamp>)'
         required: true
       sha256:
         description: 'SHA-256 of its oap.iprof.zst'
@@ -29,7 +29,7 @@ on:
 
 # One at a time, so `latest` is the profile published last
 concurrency:
-  group: publish-native-profile
+  group: publish-compiling-policy
   cancel-in-progress: false
 
 permissions: {}
@@ -50,7 +50,7 @@ jobs:
     steps:
       - name: Check the inputs
         run: |
-          [[ "$RELEASE" =~ ^native-profile-[0-9]{8}T[0-9]{6}Z$ ]]
+          [[ "$RELEASE" =~ ^compiling-policy-[0-9]{8}T[0-9]{6}Z$ ]]
           [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]]
 
       - name: Checkout
@@ -64,7 +64,7 @@ jobs:
           gh release download "$RELEASE" --repo "$GITHUB_REPOSITORY" --dir profile \
             --pattern oap.iprof.zst --pattern oap.iprof.properties
           echo "$SHA256  profile/oap.iprof.zst" | sha256sum -c -
-          grep -qx "timestamp=${RELEASE#native-profile-}" profile/oap.iprof.properties
+          grep -qx "timestamp=${RELEASE#compiling-policy-}" profile/oap.iprof.properties
 
       - name: Push under the timestamp and latest
         env:

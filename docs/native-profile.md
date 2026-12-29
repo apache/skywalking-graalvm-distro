@@ -17,16 +17,18 @@ make native-image PGO_PROFILE=test/profile/target/fetched/oap.iprof
 make docker-native
 ```
 
-Profiles are published at `ghcr.io/apache/skywalking-graalvm-distro/native-profile`, one OCI artifact per recording,
-tagged with the UTC time it was recorded at (`20261229T013000Z`) and with `latest`, which moves to the newest. Builds
-take `latest`, so the same source can compile to another binary after a new recording. Each build therefore says what
-it took: `make fetch-profile` prints the timestamp `latest` stood for and the artifact's digest, `make native-image`
-prints it again and writes it to `oap-graalvm-native/target/native-profile.txt`, and `make docker-native` labels the
-image with it (`none` for a build without a profile):
+Profiles are published at `ghcr.io/apache/skywalking-graalvm-distro/compiling-policy`, one OCI artifact per recording.
+What it holds is GraalVM's profile (PGO); the name keeps it apart from SkyWalking's own profiling features.
+
+It is tagged with the UTC time it was recorded at (`20261229T013000Z`) and with `latest`, which moves to the newest.
+Builds take `latest`, so the same source can compile to another binary after a new recording. Each build therefore says
+what it took: `make fetch-profile` prints the timestamp `latest` stood for and the artifact's digest, `make
+native-image` prints it again and writes it to `oap-graalvm-native/target/native-profile.txt`, and `make docker-native`
+labels the image with it (`none` for a build without a profile):
 
 ```bash
-docker image inspect -f '{{index .Config.Labels "org.apache.skywalking.native-profile"}}' skywalking-oap-native
-# ghcr.io/apache/skywalking-graalvm-distro/native-profile:20261229T013000Z@sha256:...
+docker image inspect -f '{{index .Config.Labels "org.apache.skywalking.compiling-policy"}}' skywalking-oap-native
+# ghcr.io/apache/skywalking-graalvm-distro/compiling-policy:20261229T013000Z@sha256:...
 ```
 
 To repeat that build, fetch the profile by its timestamp: `make fetch-profile PROFILE_TAG=20261229T013000Z`.
@@ -56,7 +58,7 @@ what the traffic forgets is a slow path in the image.
 ```bash
 make native-image-instrumented     # an image that counts what it runs; never one to ship
 make docker-native-instrumented    # skywalking-oap-native:instrumented
-make record-profile                # about an hour
+make record-profile                # about 50 minutes
 ```
 
 `make record-profile` runs `test/profile/record.sh`: one run of the instrumented OAP for each scenario and storage, each
@@ -247,22 +249,22 @@ profile through its labels; without them the recording warns, and the profile do
 
 | Label | |
 |---|---|
-| `org.apache.skywalking.native-profile.commit` | the commit of this repository, `-dirty` for uncommitted changes |
-| `org.apache.skywalking.native-profile.submodule` | the commit of `skywalking/` in it |
-| `org.apache.skywalking.native-profile.graalvm` | the GraalVM version |
-| `org.apache.skywalking.native-profile.<name>` | anything else in lower case letters, such as your own `revision` |
+| `org.apache.skywalking.compiling-policy.commit` | the commit of this repository, `-dirty` for uncommitted changes |
+| `org.apache.skywalking.compiling-policy.submodule` | the commit of `skywalking/` in it |
+| `org.apache.skywalking.compiling-policy.graalvm` | the GraalVM version |
+| `org.apache.skywalking.compiling-policy.<name>` | anything else in lower case letters, such as your own `revision` |
 
 ### Publishing Your Own
 
 Push to a registry of yours with a login that may write there:
 
 ```bash
-export NATIVE_PROFILE_REPOSITORY=registry.example.com/my-oap/native-profile
+export PROFILE_REPOSITORY=registry.example.com/my-oap/compiling-policy
 REGISTRY_USER=... REGISTRY_TOKEN=... $DISTRO/test/profile/registry.sh push $PWD/profile/own
 $DISTRO/test/profile/registry.sh pull $PWD/profile/own          # the login too, if the registry is private
 ```
 
-`push` sets the timestamp and `latest`, as here. `NATIVE_PROFILE_SOURCE=<repository URL>` links the package to its
+`push` sets the timestamp and `latest`, as here. `PROFILE_SOURCE=<repository URL>` links the package to its
 repository on GHCR. `localhost:<port>` is spoken to over plain HTTP, to try it out.
 
 ### The Skill
@@ -284,5 +286,5 @@ test/profile/registry.sh publish test/profile/target/profile
 ```
 
 This needs a GitHub login that may write to the repository, not one that may write packages. It uploads the profile
-to a draft release and starts the `Publish Native Profile` workflow, which checks it, pushes it to GHCR under its
+to a draft release and starts the `Publish Compiling Policy` workflow, which checks it, pushes it to GHCR under its
 timestamp and `latest`, and deletes the draft. A profile recorded from uncommitted changes is refused.

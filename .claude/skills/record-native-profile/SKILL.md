@@ -158,7 +158,7 @@ DURATION=150 make -C $DISTRO check-native-image SCENARIOS=everything [DOCKER_IMA
 ```
 
 - The build log names the profiles (`native profile: ...`), and so does the image's label
-  `org.apache.skywalking.native-profile`.
+  `org.apache.skywalking.compiling-policy`.
 - `check-native-image` runs the same traffic against it, of your own scenario too if you have one. The queries that
   answered during the recording have to answer again; the logs are in `OUT_DIR`, or in `test/profile/target/check`.
 - Say an image got faster only with a measurement: the same load, the same CPU and memory limits, against an image of
@@ -170,7 +170,7 @@ DURATION=150 make -C $DISTRO check-native-image SCENARIOS=everything [DOCKER_IMA
 pushes to its own registry, with its own login:
 
 ```bash
-export NATIVE_PROFILE_REPOSITORY=<registry>/<name>
+export PROFILE_REPOSITORY=<registry>/<name>
 REGISTRY_USER=... REGISTRY_TOKEN=... $DISTRO/test/profile/registry.sh push <dir>/own
 ```
 
@@ -206,12 +206,12 @@ Ask the user first: every build that does not name a timestamp takes it.
 test/profile/registry.sh publish test/profile/target/profile
 ```
 
-It uploads the profile to a draft release and starts the `Publish Native Profile` workflow, which pushes it to GHCR
+It uploads the profile to a draft release and starts the `Publish Compiling Policy` workflow, which pushes it to GHCR
 under its timestamp and `latest` and deletes the draft. The workflow has to be on `main`, and a profile recorded from
 uncommitted changes is refused. Then check, and give the user the workflow run's link with the timestamp and digest:
 
 ```bash
-gh run list --workflow publish-native-profile.yml --limit 1
+gh run list --workflow publish-compiling-policy.yml --limit 1
 make fetch-profile     # has to print the new timestamp
 ```
 

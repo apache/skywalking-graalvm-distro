@@ -84,6 +84,7 @@ PROFILE_TAG ?= latest
 FETCHED_PROFILE := test/profile/target/fetched/oap.iprof
 # What the last native image was built with, for the docker image's label
 BUILT_PROFILE := oap-graalvm-native/target/native-profile.txt
+PROFILE_LABEL := org.apache.skywalking.compiling-policy
 comma := ,
 PGO_PROFILES := $(abspath $(subst $(comma), ,$(PGO_PROFILE)))
 ifneq ($(PGO_PROFILES),)
@@ -192,7 +193,7 @@ verify-rules:
 native-image: compile
 	$(MVN) package -pl oap-graalvm-native -Pnative -DskipTests $(HOST_MVN_ARGS) $(NATIVE_MVN_ARGS)
 	@for p in $(PGO_PROFILES); do sed -n 's/^reference=//p' "$$p.properties" 2>/dev/null | grep . || \
-		echo "local@sha256:$$(sha256sum "$$p" | cut -d' ' -f1)"; done | paste -sd, - | grep . > $(BUILT_PROFILE) || \
+		echo "local@sha256:$$( (sha256sum "$$p" 2>/dev/null || shasum -a 256 "$$p") | cut -d' ' -f1)"; done | paste -sd, - | grep . > $(BUILT_PROFILE) || \
 		echo none > $(BUILT_PROFILE)
 	@echo "native profile: $$(cat $(BUILT_PROFILE))"
 
@@ -205,9 +206,9 @@ native-image-instrumented: compile
 docker-native-instrumented:
 	docker build -f docker/Dockerfile.native \
 		--build-arg DIST=$$(ls oap-graalvm-native/target/oap-graalvm-native-*-native-dist.tar.gz) \
-		--label org.apache.skywalking.native-profile.commit="$$(git describe --always --abbrev=40 --match=NONE --dirty)" \
-		--label org.apache.skywalking.native-profile.submodule="$$(git -C skywalking rev-parse HEAD)" \
-		--label org.apache.skywalking.native-profile.graalvm="$(GRAAL_HOME_VERSION)" \
+		--label $(PROFILE_LABEL).commit="$$(git describe --always --abbrev=40 --match=NONE --dirty)" \
+		--label $(PROFILE_LABEL).submodule="$$(git -C skywalking rev-parse HEAD)" \
+		--label $(PROFILE_LABEL).graalvm="$(GRAAL_HOME_VERSION)" \
 		-t $(DOCKER_IMAGE):instrumented .
 
 # Fetch the published profile and print the timestamp and digest it is
@@ -259,7 +260,7 @@ trace-agent: build-distro docker-up
 docker-native:
 	docker build -f docker/Dockerfile.native \
 		--build-arg DIST=$$(ls oap-graalvm-native/target/oap-graalvm-native-*-native-dist.tar.gz) \
-		--label org.apache.skywalking.native-profile="$$(cat $(BUILT_PROFILE) 2>/dev/null || echo none)" \
+		--label $(PROFILE_LABEL)="$$(cat $(BUILT_PROFILE) 2>/dev/null || echo none)" \
 		-t $(DOCKER_IMAGE) .
 
 # Build distro and boot OAP with BanyanDB

@@ -94,9 +94,10 @@ docker image inspect "$OAP_IMAGE" >/dev/null 2>&1 || fail "no image $OAP_IMAGE"
 WORKDIR=$(docker image inspect --format '{{.Config.WorkingDir}}' "$OAP_IMAGE")
 GRAAL=${GRAAL_HOME:-${JAVA_HOME:-}}
 
-# What the image says it was built from, as key=value lines: its org.apache.skywalking.native-profile.* labels
+# What the image says it was built from, as key=value lines: its labels below this name
+LABEL=org.apache.skywalking.compiling-policy
 LABELS=$(docker image inspect --format '{{range $k, $v := .Config.Labels}}{{println $k "=" $v}}{{end}}' "$OAP_IMAGE" |
-    sed -n 's/^org\.apache\.skywalking\.native-profile\.\([a-z]*\) = \(.*\)/\1=\2/p')
+    sed -n "s/^${LABEL//./\\.}\.\([a-z]*\) = \(.*\)/\1=\2/p")
 
 # The rule files the image was compiled with, a rules overlay included: the traffic is made for these
 container=$(docker create "$OAP_IMAGE")
@@ -111,7 +112,7 @@ if [ "$MODE" = record ]; then
         fail "no bin/native-image-utils in GRAAL_HOME (\"$GRAAL\"): it merges the profiles"
     for key in commit submodule graalvm; do
         grep -q "^$key=." <<<"$LABELS" ||
-            echo "WARNING: $OAP_IMAGE has no label org.apache.skywalking.native-profile.$key, so the profile will not say it" >&2
+            echo "WARNING: $OAP_IMAGE has no label $LABEL.$key, so the profile will not say it" >&2
     done
     [ -n "${LIBS:-}" ] ||
         cmp -s target/rules/BUILD-INFO "$ROOT/build-tools/precompiler/target/rule-overlay/compiled-rules/BUILD-INFO" ||
