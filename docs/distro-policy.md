@@ -40,7 +40,7 @@ The image ships these modules and providers, and only these: they are the module
 > the debug probes and the module only flips gates at runtime. `TracePairingDebuggingModule` (an on-demand
 > capture of the OTLP network-alias pairing, `/trace-pairing-debugging/*`) runs as-is. `RuntimeRuleModule` (MAL/LAL hot-update) is
 > **not supported**: it needs runtime Javassist code generation, which a closed-world native
-> image cannot do. Its mutating endpoints return a friendly HTTP 501 via a stub module provider,
+> image cannot do. Its mutating endpoints, `/runtime/rule/dump`, `/runtime/mal/*` and `/runtime/lal/*` return a friendly HTTP 501 via a stub module provider,
 > while the read-only rule catalog (`/runtime/rule/list|bundled|status`, `GET /runtime/rule`) is served,
 > as upstream answers it on a node with no runtime rule (`BundledRuleCatalogParityTest` runs upstream's handler beside
 > it), from upstream's `StaticRuleRegistry`, which records the files the rule loaders loaded at boot, as upstream's
@@ -67,7 +67,7 @@ The image ships these modules and providers, and only these: they are the module
 Since upstream PR #13723, the SkyWalking DSL compilers (OAL, MAL, LAL, Hierarchy, and since 11.1 TAL) use a unified pipeline: ANTLR4 parse → immutable AST → Javassist bytecode. This eliminated the need for the complex, 10,000-line custom Groovy-to-Java transpiler previously maintained in this distro.
 
 ### Approach (Simplified)
-Run all five v2 compilers at build time via their native exposed APIs (`setClassOutputDir()`, `setClassNameHint()`, `setGeneratedFilePath()`). Capture generated `.class` files into the precompiler output JAR. At runtime, same-FQCN replacement loaders find these classes by name instead of compiling them.
+Run all five v2 compilers at build time via their native exposed APIs (`setClassOutputDir()`, `setClassNameHint()`, `setGeneratedFilePath()`). Capture generated `.class` files into the precompiler output JAR. At runtime, same-FQCN replacement loaders take these classes from the rule registry, by the source coordinates of the rule, instead of compiling them.
 
 **Details**: [dsl-immigration.md](internals/dsl-immigration.md) | [oal-immigration.md](internals/oal-immigration.md)
 
@@ -80,10 +80,10 @@ Run all five v2 compilers at build time via their native exposed APIs (`setClass
   the first load, after its define (`oal/disable.oal` at boot, so its disables reach them).
 
 ### MAL
-- `MALClassGenerator` compiles ~1570 MAL expressions from 96 YAML rule files at build time.
+- `MALClassGenerator` compiles ~1600 MAL expressions from 96 YAML rule files at build time.
 - Deterministic class naming via `DslSourceRef` (`{yaml}_L{line}_{metricName}`), the same names the JVM distro generates.
 - Same-FQCN v2 `DSL.java` and `FilterExpression.java` take the pre-compiled `MalExpression` / `MalFilter` of a rule from the rule registry by the coordinates `MetricConvert` passes; Zabbix rules are compiled from upstream's `ZabbixConfigs`, as the Zabbix receiver compiles them.
-- `MeterSystem.create()` also runs at build time → exports ~1500 Javassist meter classes.
+- `MeterSystem.create()` also runs at build time → exports ~1560 Javassist meter classes, and 28 more for TAL.
 
 ### LAL
 - `LALClassGenerator` compiles 19 LAL rules (12 YAML files) at build time.
@@ -115,12 +115,12 @@ Run all five v2 compilers at build time via their native exposed APIs (`setClass
 ## Classpath Scanning (Guava ClassPath)
 
 ### What Happens
-`ClassPath.from()` used in `SourceReceiverImpl.scan()`, `AnnotationScan`, `FunctionCategory`, `MeterSystem`, `DefaultMetricsFunctionRegistry`, `FilterMatchers`, `MetricsHolder`.
+`ClassPath.from()` used in `SourceReceiverImpl.scan()`, `AnnotationScan`, `FunctionCategory`, `MeterSystem`, `FilterMatchers`, `MetricsHolder`.
 
 ### What Was Solved
 - `AnnotationScan` and `SourceReceiverImpl` replaced with same-FQCN classes that read from build-time manifests under `META-INF/annotation-scan/`: one per annotation an upstream `AnnotationListener` listens for (the precompiler asks each listener: today `ScopeDeclaration`, `Stream`, `Disable`, `MultipleDisable`), plus `SourceDispatcher` and `ISourceDecorator`. A missing manifest, or a class one lists that does not load, fails the boot, as upstream's scan fails on a class it cannot load.
 - `FunctionCategory` replaced with a same-FQCN class whose `allUniqueFunctionNames()`, which the Elasticsearch storage asks with `logicSharding` before it installs its tables, reads the names upstream's scan returned at build time (`FunctionNames.txt`).
-- `DefaultMetricsFunctionRegistry`, `FilterMatchers`, `MetricsHolder` — these only run inside the OAL engine at build time, not at runtime. Automatically solved.
+- `FilterMatchers`, `MetricsHolder` — these only run inside the OAL engine at build time, not at runtime. Automatically solved.
 - `MeterSystem` replaced with a same-FQCN class that takes the meter function classes (18) and the pre-generated meter classes from the rule registry. Solved as part of MAL immigration.
 
 ---
@@ -163,8 +163,6 @@ Each upstream JAR that has replacement classes gets a corresponding `*-for-graal
 
 ### Same-FQCN Replacement Classes
 
-**Non-trivial replacements (load pre-compiled assets from manifests or the rule registry):**
-
 | Module | Replacement Classes | Purpose |
 |---|---|---|
 | `server-core-for-graalvm` | `OALEngineLoaderService`, `AnnotationScan`, `FunctionCategory`, `SourceReceiverImpl`, `MeterSystem`, `HierarchyDefinitionService`, `LayerExtensionLoader` | OAL / meter classes, hierarchy and layer extensions from the rule registry, annotation scans from manifests, instead of Javassist/ClassPath/YAML |
@@ -173,10 +171,13 @@ Each upstream JAR that has replacement classes gets a corresponding `*-for-graal
 | `log-analyzer-for-graalvm` | `DSL` (v2), `LALConfigs` | Pre-compiled v2 `LalExpression` classes and the rule files from the rule registry |
 | `trace-analyzer-for-graalvm` | `TalDSL`, `TALConfigs` | Pre-compiled v2 `TalExpression` classes, their metric declarations and the rule files from the rule registry |
 | `zabbix-receiver-for-graalvm` | `ZabbixConfigs` | The Zabbix configs from the rule registry instead of `zabbix-rules/*.yaml` |
+| `library-server-for-graalvm` | `DynamicSslContext` | gRPC TLS on the JDK provider instead of OpenSSL (`netty_tcnative`) |
+| `library-util-for-graalvm` | `VirtualThreads` | Direct calls of the JDK 25 API instead of reflection |
+| `oap-graalvm-server` (the originals excluded from `library-util-for-graalvm` and `server-core-for-graalvm`) | `ResourceUtils`, `FieldsHelper`, `LoggingConfigWatcher` | The `config/` next to the native executable; `MethodHandle` setters instead of `LambdaMetafactory`; no cast to `XmlConfiguration` |
 
 ### No Classpath Ordering Required
 
-No duplicate FQCNs on the classpath. The startup script (`oapService.sh`) uses a simple flat classpath. The `oap-graalvm-native` uber JAR also has no FQCN conflicts.
+No duplicate FQCNs on the classpath. The startup script (`oapService.sh`) uses a simple flat classpath, and the native image is built from the same one.
 
 ### Adding New Replacements
 
@@ -187,6 +188,8 @@ To add a new same-FQCN replacement:
 4. Add the `-for-graalvm` artifact to root `pom.xml` `<dependencyManagement>`
 5. In `oap-graalvm-server/pom.xml`: add the original JAR to `<dependencyManagement>` as `provided`, add `-for-graalvm` to `<dependencies>`
 6. Add the original JAR to `distribution.xml` `<excludes>`
+7. Record the SHA-256 of the upstream source in `replacement-source-sha256.properties`: `ReplacementClassStalenessTest` fails when upstream changes it
+8. Where the replacement reads the rule registry, depend on the precompiler's generated jar as `provided`, as the other modules do
 
 ---
 
@@ -195,17 +198,17 @@ To add a new same-FQCN replacement:
 | Risk | Status | Mitigation |
 |------|--------|------------|
 | **Reflection** (annotations, OAL enricher, HTTP handlers, GraphQL types) | SOLVED | Auto-generated by precompiler from manifests; `log4j2-reflect-config.json` for Log4j2 plugins |
-| **gRPC / Netty / Armeria** | SOLVED | GraalVM reachability metadata repo handles these automatically |
+| **gRPC / Netty / Armeria** | SOLVED | GraalVM reachability metadata repository, plus the hand-kept `*-reflect-config.json` files and `reachability-metadata.json` in `oap-graalvm-native` |
 | **Resource loading** (`ResourceUtils`, config files) | SOLVED | The `ResourceUtils` replacement reads the native image's `config/` next to its executable (the JVM: the class path, as upstream); other resources are embedded by resource globs |
 | **Log4j2** | SOLVED | Console-only `log4j2.xml` avoids RollingFile reflection chain; Log4j2 plugin classes in `log4j2-reflect-config.json` |
-| **Kafka client** (for Kafka fetcher) | Untested | Known GraalVM support, may need config |
-| **Kubernetes client 6.7.1** (for cluster + config) | Untested | Has GraalVM support, may need config at runtime |
+| **Kafka client** (exporter and fetcher) | SOLVED | CI runs the exporter (`exporter` e2e); the fetcher runs in the `everything` scenario of [`test/profile`](native-profile.md#the-scenarios) |
+| **Kubernetes client 6.7.1** (for cluster + config) | SOLVED | CI runs clusters of two nodes on Kubernetes (`istio-als`, `otlp-traces-cluster`, `dsl-debugging-cluster-paging`) |
 
 ---
 
 ## Distro Resource Files
 
-Upstream `server-starter/src/main/resources/` contains 236 files. They fall into
+Upstream `server-starter/src/main/resources/` contains 147 files, 130 of them rule files. They fall into
 two categories: files included directly in the distro `config/` directory (loaded
 at runtime via file I/O), and files consumed by the precompiler at build time
 (not needed at runtime — their logic is baked into pre-compiled `.class` files).
@@ -254,17 +257,18 @@ packaged in JARs; no rule file is read as configuration at runtime. Their source
 | Category | Count | Pre-compiled Into | Tool |
 |---|---|---|---|
 | `oal/*.oal` | 10 | ~640 metrics + ~640 builders + ~47 dispatchers (Javassist) | OAL v2 engine |
-| `meter-analyzer-config/*.yaml` | 14 | ~180 `MalExpression` classes (ANTLR4+Javassist) + meter classes | MAL v2 compiler |
-| `otel-rules/**/*.yaml` | 75 | ~1320 `MalExpression` classes + meter classes | MAL v2 compiler |
+| `meter-analyzer-config/*.yaml` | 14 | ~166 `MalExpression` classes (ANTLR4+Javassist) + meter classes | MAL v2 compiler |
+| `otel-rules/**/*.yaml` | 75 | ~1370 `MalExpression` classes + meter classes | MAL v2 compiler |
 | `log-mal-rules/*.yaml` | 4 | ~4 `MalExpression` classes | MAL v2 compiler |
 | `envoy-metrics-rules/*.yaml` | 2 | ~26 `MalExpression` classes + meter classes | MAL v2 compiler |
 | `telegraf-rules/*.yaml` | 1 | ~20 `MalExpression` classes + meter classes | MAL v2 compiler |
 | `zabbix-rules/*.yaml` | 1 | ~15 `MalExpression` classes + meter classes | MAL v2 compiler |
 | `lal/*.yaml` | 12 | 19 `LalExpression` classes (ANTLR4+Javassist) | LAL v2 compiler |
 | `tal/*.yaml` | 9 | 14 `TalExpression` classes (ANTLR4+Javassist) + 28 meter classes | TAL v2 compiler |
-| `hierarchy-definition.yml` | 1 | ~4 `BiFunction` hierarchy rule classes | Hierarchy v2 compiler |
+| `hierarchy-definition.yml` | 1 | 4 `BiFunction` hierarchy rule classes | Hierarchy v2 compiler |
+| `layer-extensions.yml` | 1 | the rule registry (no class of its own) | `RegistryGenerator` |
 
-**Total: 129 files** consumed at build time, producing ~1330 OAL classes, ~1570 MAL expression classes, ~1560 meter classes, 19 LAL expression classes, 14 TAL expression classes, and 4 hierarchy rule classes.
+**Total: 130 files** consumed at build time, producing ~1330 OAL classes, ~1600 MAL expression classes, ~1590 meter classes, 19 LAL expression classes, 14 TAL expression classes, and 4 hierarchy rule classes.
 
 The rest of each rule file (metric prefixes, rule names, filters, the hierarchy, layer extensions, Zabbix entities)
 is generated into the static rule registry (`CompiledRules`), the code the replacement loaders read instead of
@@ -274,7 +278,9 @@ filesystem YAML.
 
 | File | Reason |
 |---|---|
-| `application.yml` (upstream) | Replaced by distro's own simplified `application.yml` |
+| `application.yml` | Replaced by the distro's own simplified `application.yml` |
+| `alarm-settings.yml` | Taken from upstream's `dist-material/`, as upstream's own distribution does |
+| `log4j2.xml` | The JVM distribution takes it from `dist-material/` too, the native one has a console-only file of its own (`oap-graalvm-native/src/main/resources`) |
 
 ---
 
@@ -292,7 +298,7 @@ All five DSL compilers (OAL/MAL/LAL/TAL/Hierarchy) use ANTLR4 + Javassist v2 eng
 
 **OAL**: OAL v2 engine exports `.class` files (10 defines, ~640 metrics, ~640 builders, ~47 dispatchers). 7 annotation/interface manifests. Same-FQCN `OALEngineLoaderService` registers the classes the rule registry lists.
 
-**MAL**: MAL v2 compiler processes 96 YAML files → ~1570 `MalExpression` classes + ~1530 Javassist meter classes. Deterministic `DslSourceRef` class naming. Same-FQCN v2 `DSL.java` takes pre-compiled classes by source coordinates from the rule registry.
+**MAL**: MAL v2 compiler processes 96 YAML files → ~1600 `MalExpression` classes + ~1560 Javassist meter classes. Deterministic `DslSourceRef` class naming. Same-FQCN v2 `DSL.java` takes pre-compiled classes by source coordinates from the rule registry.
 
 **LAL**: LAL v2 compiler processes 12 YAML files → 19 `LalExpression` classes. Deterministic `DslSourceRef` class naming. Same-FQCN v2 `DSL.java` takes pre-compiled classes by source coordinates from the rule registry.
 
@@ -306,36 +312,41 @@ All five DSL compilers (OAL/MAL/LAL/TAL/Hierarchy) use ANTLR4 + Javassist v2 eng
 
 **Module system**: upstream's `ModuleManager` and `ModuleDefine`, unchanged: `application.yml` names the modules to load, found through the module SPI.
 
-**Distro resource packaging**: 18 runtime files → distro `config/` (the runtime configuration table plus `version.properties`), 130 staged rule files compiled into the image, recorded in `compiled-rules/`, the MAL / LAL / TAL ones (117) also embedded as the sources the loaders pass through `RuleSetMerger`. Assembly descriptor (`distribution.xml`) packages runtime config files from upstream.
+**Distro resource packaging**: the 17 runtime configuration files of the table above → distro `config/` (the JVM distribution also has `version.properties` there), 130 staged rule files compiled into the image, recorded in `compiled-rules/`, the MAL / LAL / TAL ones (117) also embedded as the sources the loaders pass through `RuleSetMerger`. Assembly descriptor (`distribution.xml`) packages runtime config files from upstream.
 
 ### Native Image Build
 
 - `native-maven-plugin` (GraalVM buildtools 0.10.4) in `oap-graalvm-native` with `-Pnative` profile
 - `reflect-config.json` auto-generated by precompiler from the build manifests (OAL, MAL, LAL, TAL, meter, HTTP handlers, GraphQL types)
 - `log4j2-reflect-config.json` for Log4j2 plugin classes; console-only `log4j2.xml` with `SW_LOG_LEVEL` env var
-- gRPC/Netty/Protobuf/Armeria via GraalVM reachability metadata repository
-- Auto-scanned reflection metadata: Armeria HTTP handlers (~36, incl. admin-server/status/inspect/ui-management/dsl-debugging/trace-pairing-debugging), GraphQL resolvers (~33), GraphQL types (~219), config POJOs (~20)
-- Native binary: ~203MB, boots to full module init with all HTTP endpoints functional
+- gRPC/Netty/Protobuf/Armeria via GraalVM reachability metadata repository, plus the hand-kept files in `oap-graalvm-native/src/main/resources/META-INF/native-image/` (`HandKeptNativeMetadataTest` checks that the SkyWalking classes they name exist)
+- Auto-scanned reflection metadata: Armeria HTTP handlers (~39, incl. admin-server/status/inspect/ui-management/dsl-debugging/trace-pairing-debugging), GraphQL resolvers (~33), GraphQL types (~225), config classes (66)
+- Always optimized with a recorded profile (PGO), which CI fetches for the images it publishes and tests (the one of its rules overlay job, which only checks the rules, has none); two images, one with `-large-heap` for heaps above 32 GB. See [Building with a Recorded Profile](native-profile.md)
+- Native binary: ~265MB, boots to full module init with all HTTP endpoints functional
 
 ### Native Distro Packaging
 
 - Assembly descriptor (`native-distribution.xml`) packages native binary + config files
 - `Dockerfile.native` packages native distro into `debian:bookworm-slim`
 - `docker-compose.yml` with BanyanDB + OAP native services
-- CI pipeline: multi-arch native build (amd64 + arm64) with Docker manifest push to GHCR
+- CI pipeline: multi-arch native build (amd64 + arm64) with Docker manifest push to GHCR, and to Docker Hub for a release
 
-### Remaining Verification
-- Verify all receiver plugins work (gRPC + HTTP endpoints)
-- Verify all query APIs work (GraphQL, PromQL, LogQL, TraceQL, Zipkin)
-- Verify cluster mode (K8s)
-- Verify alarm module
-- Performance benchmarking vs JVM
+### Verification
+CI runs the native image through the e2e cases of [`.github/E2E-CASES.md`](https://github.com/apache/skywalking-graalvm-distro/blob/main/.github/E2E-CASES.md):
+receivers, query APIs, alarms, the storages, and clusters of two nodes on Kubernetes. What none of them covers:
+
+- the Kafka fetcher, and the browser, CLR and eBPF receivers. The traffic of [`test/profile`](native-profile.md) sends to
+  them, when a profile is recorded and with `make check-native-image`
+- the on-demand Pod logs, in GraphQL and as a stream
+- a change of the dynamic configuration in a Kubernetes ConfigMap
+- the Cilium fetcher, which has never run in the native image
+- a benchmark of the current images against the JVM: `benchmark/` has the one of 0.1.0-rc1
 
 ---
 
 ## Upstream Changes Tracker
 
-Upstream SkyWalking PR #13723 replaced Groovy with ANTLR4 + Javassist v2 engines for MAL/LAL/Hierarchy. Groovy is completely removed from all production dependencies. All four DSL compilers now share the same pipeline and expose build-time compilation APIs.
+Upstream SkyWalking PR #13723 replaced Groovy with ANTLR4 + Javassist v2 engines for MAL/LAL/Hierarchy. Groovy is completely removed from all production dependencies. All five DSL compilers now share the same pipeline and expose build-time compilation APIs.
 
 No further upstream changes needed. All GraalVM incompatibilities are resolved in this distro via same-FQCN replacement and build-time pre-compilation:
 - OAL: build-time class export works via existing debug API (`setGeneratedFilePath()`)

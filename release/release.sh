@@ -32,8 +32,8 @@ Package an Apache-style release for SkyWalking GraalVM Distro.
 
 Prerequisites:
   - CI release workflow must have completed for tag v<version>
-    (pushes linux-amd64 and linux-arm64 tarballs to GitHub Release)
-  - GraalVM 25.6 installed (for building darwin-arm64 native image)
+    (pushes the linux-amd64 and linux-arm64 tarballs, and their large-heap ones, to GitHub Release)
+  - Oracle GraalVM 25.6 installed (for building darwin-arm64 native image), and zstd and python3 (for its profile)
   - GPG key with @apache.org email must be configured
 
 What this script does:
@@ -54,6 +54,7 @@ Directory structure:
       ${ARTIFACT_PREFIX}-<version>-src.tar.gz{,.asc,.sha512}
       ${ARTIFACT_PREFIX}-<version>-linux-amd64.tar.gz{,.asc,.sha512}
       ${ARTIFACT_PREFIX}-<version>-linux-arm64.tar.gz{,.asc,.sha512}
+      ${ARTIFACT_PREFIX}-<version>-linux-{amd64,arm64}-large-heap.tar.gz{,.asc,.sha512}
       ${ARTIFACT_PREFIX}-<version>-darwin-arm64.tar.gz{,.asc,.sha512}
 EOF
     exit 1
@@ -92,7 +93,7 @@ TAG="v${VERSION}"
 log "Pre-flight checks..."
 
 # Check required tools
-for cmd in git gpg tar gh shasum make svn; do
+for cmd in git gpg tar gh shasum make svn zstd python3; do
     command -v "${cmd}" >/dev/null 2>&1 || error "'${cmd}' is not installed"
 done
 
@@ -234,7 +235,14 @@ log "Building macOS arm64 (Apple Silicon) native binary from tag ${TAG}..."
 # runs, as the targets do not depend on each other and a parallel make would overlap them.
 echo "  This installs ${TAG}'s upstream artifacts into the local Maven repository; run"
 echo "  'make init-skywalking' in your checkout before building it again."
-(cd "${BUILD_DIR}" && make init-skywalking && make native-image)
+# The profile of the Linux images, which the CI release build names; `latest` may be another one by now
+PROFILE_TAG=$(gh release download "${TAG}" --repo "${REPO}" --pattern "*-version.txt" --output - |
+    sed -n 's/^Recorded-Profile: *//p')
+[[ "${PROFILE_TAG}" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] ||
+    error "The version.txt of the GitHub Release names no Recorded-Profile: '${PROFILE_TAG}'"
+# The default image, whatever this shell has set for other builds
+(unset LARGE_HEAP G1_REGION_SIZE RULES_OVERLAY MVN_ARGS PGO_PROFILE PROFILE_REPOSITORY && cd "${BUILD_DIR}" && make fetch-profile PROFILE_TAG="${PROFILE_TAG}" && make init-skywalking &&
+    make native-image PGO_PROFILE=test/profile/target/fetched/oap.iprof)
 
 NATIVE_SRC="${BUILD_DIR}/oap-graalvm-native/target/oap-graalvm-native-${VERSION}-native-dist.tar.gz"
 [[ -f "${NATIVE_SRC}" ]] || error "The native build did not produce ${NATIVE_SRC}"

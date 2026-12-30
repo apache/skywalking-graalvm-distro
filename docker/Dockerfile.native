@@ -16,8 +16,9 @@
 # Packages a pre-built native binary into a minimal runtime image.
 #
 # Prerequisites (host or CI):
-#   make build-skywalking   # install upstream JARs to .m2
-#   make native-image       # build native binary + distro tarball
+#   make init-skywalking    # install upstream JARs to .m2
+#   make fetch-profile && make native-image PGO_PROFILE=test/profile/target/fetched/oap.iprof
+#                           # build native binary + distro tarball, optimized with the recorded profile
 #
 # Usage:
 #   docker build -f docker/Dockerfile.native \

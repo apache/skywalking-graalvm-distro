@@ -12,12 +12,12 @@ image. As upstream, `application.yml` decides which of them run and picks each o
 |----------|--------|
 | **BanyanDB** | Included (default) |
 | **Elasticsearch / OpenSearch** | Included (`SW_STORAGE=elasticsearch`) |
-| H2 / MySQL / PostgreSQL | Not included |
+| MySQL / PostgreSQL | Not included |
 
 CI runs the storage suite on BanyanDB at the version in upstream's e2e environment, on Elasticsearch 9.3.0, on
 Elasticsearch 8.18.8 with the metrics sharded into an index per aggregation function
 (`SW_STORAGE_ES_LOGIC_SHARDING=true`), and on OpenSearch 3.0.0 over HTTPS, which requires a client certificate, and
-basic auth. Whole-trace queries and the streaming queries need BanyanDB: see
+basic auth. Whole-trace queries and the streaming trace queries need BanyanDB: see
 [Configuration](configuration.md#storage).
 
 ### Cluster
@@ -42,21 +42,21 @@ All receivers are included:
 
 | Receiver | Protocol | Notes |
 |----------|----------|-------|
-| Trace (SkyWalking) | gRPC | Java, .NET, Go, Python, Node.js, PHP, Rust, Ruby agents |
+| Trace (SkyWalking) | gRPC / HTTP | Java, .NET, Go, Python, Node.js, PHP, Rust, Ruby agents |
 | JVM Metrics | gRPC | Java agent JVM metrics |
 | CLR Metrics | gRPC | .NET CLR metrics |
 | Meter (SkyWalking) | gRPC | Custom meter protocol |
 | Log | gRPC / HTTP | SkyWalking log protocol |
-| Browser | gRPC | Browser JS agent |
-| Event | gRPC | K8s events, custom events |
+| Browser | gRPC / HTTP | Browser JS agent |
+| Event | gRPC / HTTP | K8s events, custom events |
 | Profile | gRPC | On-demand profiling |
 | Async Profiler | gRPC | Java async-profiler |
 | pprof | gRPC | Go pprof profiling |
 | OpenTelemetry | gRPC / HTTP (OTLP) | Traces, metrics and logs. Traces are analyzed by TAL and stored natively (`otlp_span`, queried through TraceQL `/otlp`), or converted to Zipkin with `SW_OTEL_TRACE_STORAGE=zipkin` |
 | Envoy / Istio ALS | gRPC | Access log service (HTTP and TCP entries), metrics |
-| Zipkin | HTTP | Zipkin v2 spans (disabled by default) |
+| Zipkin | HTTP / Kafka | Zipkin v1 and v2 spans (disabled by default) |
 | Zabbix | TCP | Zabbix agent protocol (disabled by default) |
-| Telegraf | gRPC | Telegraf metrics |
+| Telegraf | HTTP | Telegraf metrics |
 | AWS Firehose | HTTP | CloudWatch metrics via Firehose |
 | Kafka Fetcher | Kafka | Traces, metrics, logs from Kafka (disabled by default) |
 | Cilium Fetcher | gRPC | Hubble flow data (disabled by default) |
@@ -67,6 +67,7 @@ All receivers are included:
 | API | Port | Notes |
 |-----|------|-------|
 | **GraphQL** | 12800 | Primary query API for SkyWalking UI; served by `query-server`, which moves it (with the AI agent conversation API and `/status/config/ttl`) to a port of its own when `SW_QUERY_SERVER_REST_PORT` is set |
+| **Streaming query** | 12800 | `POST /query/stream/traces` and `/query/stream/otlp-traces`, and with `SW_ENABLE_ON_DEMAND_POD_LOG=true` the on-demand Pod logs of `/query/stream/pod-logs`, as JSON lines on the port of `query-server`; the traces need BanyanDB |
 | **PromQL** | 9090 | Prometheus-compatible query |
 | **LogQL** | 3100 | Loki-compatible log query |
 | **Zipkin** | 9412 | Zipkin v2 query API (disabled by default) |
@@ -92,7 +93,7 @@ All receivers are included:
 
 | Module | Status |
 |--------|--------|
-| Alarm | Included (webhook, gRPC hooks) |
+| Alarm | Included (webhook, gRPC, Slack, WeChat, DingTalk, Feishu, WeLink, PagerDuty and Discord hooks) |
 | Telemetry | Prometheus (self-monitoring metrics on port 1234), or none |
 | Exporter | Included (disabled by default) |
 | Health Checker | Included |
@@ -112,7 +113,8 @@ needs and exits.
 |----------|----------|--------|
 | Agent gRPC (`11800`) | `SW_CORE_GRPC_SSL_*` | TLS (`ssl` e2e). As upstream, no client certificate is asked for: `SW_CORE_GRPC_SSL_TRUSTED_CA_PATH` is the CA OAP nodes trust when they call each other |
 | Receiver gRPC (`SW_RECEIVER_GRPC_PORT`) | `SW_RECEIVER_GRPC_SSL_*` | TLS; mTLS with `SW_RECEIVER_GRPC_SSL_TRUSTED_CAS_PATH` (`mtls` e2e) |
-| REST servers | `SW_*_REST_SSL_*` | HTTPS |
+| gRPC of ALS, the admin server and eBPF, on ports of their own | `SW_ALS_GRPC_SSL_*`, `SW_ADMIN_SERVER_GRPC_SSL_*`, `SW_EBPF_GRPC_SSL_*` | TLS |
+| REST servers | `SW_*_REST_SSL_*`; `SW_RECEIVER_AWS_FIREHOSE_HTTP_ENABLE_TLS` and `..._HTTP_TLS_*`; `SW_TELEMETRY_PROMETHEUS_SSL_*` | HTTPS |
 | OAP → BanyanDB | `SW_STORAGE_BANYANDB_SSL_TRUST_CA_PATH` | TLS, CA reloaded on rotation (`banyandb-ca-rotation` e2e) |
 | OAP → Elasticsearch / OpenSearch | `SW_STORAGE_ES_HTTP_PROTOCOL=https`, `SW_STORAGE_ES_SSL_*` | TLS and mTLS with a JKS or PKCS12 truststore and keystore (`storage-opensearch` e2e) |
 
@@ -142,8 +144,8 @@ the boot while any of them is loaded.
 All MAL / LAL / OAL / TAL rules are pre-compiled at build time. The precompiler compiles the SWIP-13
 debug probes into every MAL / LAL / OAL / TAL rule class (the same codegen switch the upstream OAP flips at boot), so
 the live debugger works on the bundled rules; only runtime-rule hot-update, which generates
-bytecode at runtime, is unavailable. Upstream has no runtime rules for TAL either; to change TAL rules, edit the
-files under `tal/` and rebuild (see [Configuration](configuration.md#trace-analyzer)):
+bytecode at runtime, is unavailable. Upstream has no runtime rules for TAL either. To change a rule of any of them,
+build the image with your rule files ([Compiling Your Own Rules](rules-overlay.md)).
 
 | Admin API | Status |
 |-----------|--------|
@@ -151,7 +153,7 @@ files under `tal/` and rebuild (see [Configuration](configuration.md#trace-analy
 | `GET /runtime/oal/files`, `/runtime/oal/files/{name}`, `/runtime/oal/rules[/{source}]` | Supported (upstream handler) |
 | `GET /runtime/tal/files`, `/runtime/tal/files/{name}` | Supported (upstream handler) |
 | `/trace-pairing-debugging/*` (capture of the OTLP network-alias pairing) | Supported (upstream module) |
-| `GET /runtime/rule/list`, `/runtime/rule/bundled`, `/runtime/rule/status`, `GET /runtime/rule` (YAML + `X-Sw-*` headers) | Supported: answered as upstream answers on a node with no runtime rule; every shipped rule is `BUNDLED`, no apply is ever found |
+| `GET /runtime/rule/list`, `/runtime/rule/bundled`, `/runtime/rule/status`, `GET /runtime/rule` (YAML + `X-Sw-*` headers) | Supported: answered as upstream answers on a node with no runtime rule; every rule it lists is `BUNDLED`, no apply is ever found |
 | `POST /runtime/rule/addOrUpdate`, `/inactivate`, `/delete`, `GET /runtime/rule/dump`, `/runtime/mal/*`, `/runtime/lal/*` | **HTTP 501** (runtime-rule hot-update) |
 | GraphQL `test(requests: LogTestRequest!)`, the LAL log test tool (`SW_QUERY_GRAPHQL_ENABLE_LOG_TEST_TOOL`) | **Not supported**: it compiles the rule it is given at runtime; answers an error saying so |
 
@@ -165,11 +167,12 @@ distribution if you need hot-update.
 | Aspect | Upstream | This Distro |
 |--------|----------|-------------|
 | Runtime | JVM (JDK 11+) | GraalVM native image |
-| Startup | Compiles DSL rules at boot (~30s) | Pre-compiled at build time (instant) |
-| Binary | ~200MB+ of JARs + JVM | ~203MB self-contained binary |
-| Storage | ES, BanyanDB, H2, MySQL, PG, ... | BanyanDB, ES / OpenSearch |
+| Startup | Compiles the DSL rules at every boot | Compiled into the image when it is built |
+| Optimization | The JIT compiler learns at run time which code is hot | A [recorded profile](native-profile.md#always-build-with-a-profile) tells the compiler when the image is built |
+| Binary | ~200MB+ of JARs + JVM | ~265MB self-contained binary |
+| Storage | BanyanDB, ES / OpenSearch, MySQL, PostgreSQL | BanyanDB, ES / OpenSearch |
 | Cluster | ZK, K8s, Consul, Etcd, Nacos | Standalone, K8s |
-| Config | All dynamic config providers | K8s ConfigMap or none |
+| Dynamic configuration | Apollo, Consul, Etcd, Nacos, ZooKeeper, gRPC, K8s ConfigMap or none | K8s ConfigMap or none |
 | Module loading | SPI discovery of the providers on the classpath, selected by `application.yml` | Same, over the providers built into the image |
 | DSL rules | Hot-update + live debugger | Live debugger on bundled rules; read-only catalogs; no hot-update |
 | TLS/SSL | gRPC TLS on OpenSSL (`netty_tcnative`) | Same settings; gRPC TLS on the JDK TLS provider |

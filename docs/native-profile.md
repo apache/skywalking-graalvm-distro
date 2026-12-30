@@ -1,34 +1,51 @@
 # Building with a Recorded Profile
 
-GraalVM compiles a native image better when it knows which code runs hot and which way its branches go. An
-instrumented image records that while it runs, into a profile (`.iprof`), and `native-image --pgo` optimizes with it
-(profile-guided optimization, PGO). This repository has what it takes to record such a profile of the OAP server, to
-see what it covers, and to share it. A project that builds its own image from this repository can use the published
-profile, record its own, or both: see [In a Project of Your Own](#in-a-project-of-your-own).
+**Build every image that serves real data with a recorded profile.** The published images are built with one. For an image of
+your own, the published profile is one command away:
 
-## What a Recording Must Cover
+```bash
+make fetch-profile
+make native-image PGO_PROFILE=test/profile/target/fetched/oap.iprof
+```
 
-The compiler spends its effort on the code the profile knows and little or none on the rest, so an OAP is only as good as
-its profile on the paths that see all its data. These are the five, the zone of the [coverage report](#the-coverage-gate)
-that judges each, and what of a project's own code belongs to it:
+An instrumented image records the profile (`.iprof`) while it runs: which code runs hot, and which way its branches go.
+`native-image --pgo` optimizes with it (profile-guided optimization, PGO). This repository has what it takes to record
+such a profile of the OAP server, to see what it covers, and to share it. A project that builds its own image from this
+repository can use the published profile, record its own, or both: see
+[In a Project of Your Own](#in-a-project-of-your-own).
 
-| Hot path | Judged by the zones | Your own code on it |
-|---|---|---|
-| 1. ingest, analysis and processing of traces, logs and metrics | `entry points`, `providers` | a receiver, a fetcher, their handlers |
-| 2. the script engines: LAL, MAL, OAL, TAL | `TAL rules`, `LAL rules`, `MAL expressions`, `OAL dispatchers`, `OAL metrics`, `hierarchy rules`, `meter classes` | the rules an overlay adds or changes |
-| 3. L1 and L2 aggregation, within a node and between nodes | `aggregation and persistence` | a stream processor or worker |
-| 4. persistence in each supported storage | `aggregation and persistence` | the batch DAO or bulk writer of a storage plugin |
-| 5. the query APIs and the DAOs below them | `entry points`, `queries <storage>` | a query handler, the query DAOs of a storage plugin |
+## Always Build with a Profile
 
-What is on one of them needs a case. What is off them, such as the setup, dashboard templates or an administrator's calls,
-may stay out with a reason.
+A JVM optimizes while it runs: its JIT compiler counts what the server does, and compiles the hot code for what it saw. A
+native image is compiled once, before it has run at all, and stays that way. Without a profile the compiler has to guess
+which of the methods run all the time and which once at boot, which way a condition goes, and which of the classes behind an
+interface is called.
 
-## Without a Profile
+In an OAP these guesses are expensive. All its data goes through a small part of the code: the parsers of the protocols, the
+classes generated from the rules, the aggregation, the bulk writers. Much of that is reached through interfaces that
+hundreds of generated classes implement, so the compiler can neither tell the hot part from the rest nor inline across it.
+The profile tells it both. The same source under the same load:
 
-A profile is optional: `make native-image` builds without one. It needs **Oracle GraalVM**. GraalVM Community, which
-`make native-image-macos` runs, has no PGO.
+| | Without a profile | With the profile | |
+|---|---|---|---|
+| CPU | 4.45 cores | 3.50 cores | 21% less |
+| Memory of the process | 5.0 GB | 4.5 GB | 10% less |
+| Writing a round of metrics to the storage | 8.5 s | 6.5 s | 24% less |
+| Size of the binary | 369 MB | 265 MB | 28% less |
 
-## Building with a Published Profile
+(Access logs of a mesh with 2,000 services, 10,000 a second, stored in BanyanDB, which is one of the loads the profile was
+recorded with; G1, `-Xmx20g` with about 15% of it in use, amd64; one run of four minutes each.)
+
+It costs a download of 10 MB, and the build takes no longer. The published profile is enough as long as it knows your hot
+code. Rules and modules of your own, a module that is off by default, or very different traffic can need a recording:
+[In a Project of Your Own](#in-a-project-of-your-own) shows how to find out.
+
+Build without one only to see whether a change compiles, boots and answers. `make native-image` then says `native profile:
+none`, and so does the label of the Docker image. Neither deploy such an image nor measure with it: it is slower than the same
+code has to be. Profiles need **Oracle GraalVM**. GraalVM Community, which `make native-image-macos` runs, has no PGO, so its
+image is one to try a change with.
+
+## Building with the Published Profile
 
 ```bash
 make fetch-profile                                                        # the latest one
@@ -64,6 +81,23 @@ An image built with a profile is compiled at `-O3`, which by default drops top f
 stack trace of an exception the JVM itself throws, such as a `NullPointerException`. The build keeps these stack traces
 exact, for 3% of the binary's size.
 
+## What a Recording Must Cover
+
+The compiler spends its effort on the code the profile knows and little or none on the rest, so an image is only as good as
+its profile on the paths that see all its data. These are the five, the zone of the [coverage report](#the-coverage-gate)
+that judges each, and what of a project's own code belongs to it:
+
+| Hot path | Judged by the zones | Your own code on it |
+|---|---|---|
+| 1. ingest, analysis and processing of traces, logs and metrics | `entry points`, `providers` | a receiver, a fetcher, their handlers |
+| 2. the script engines: LAL, MAL, OAL, TAL | `TAL rules`, `LAL rules`, `MAL expressions`, `OAL dispatchers`, `OAL metrics`, `hierarchy rules`, `meter classes` | the rules an overlay adds or changes |
+| 3. L1 and L2 aggregation, within a node and between nodes | `aggregation and persistence` | a stream processor or worker |
+| 4. persistence in each supported storage | `aggregation and persistence` | the batch DAO or bulk writer of a storage plugin |
+| 5. the query APIs and the DAOs below them | `entry points`, `queries <storage>` | a query handler, the query DAOs of a storage plugin |
+
+What is on one of them needs a case. What is off them, such as the setup, dashboard templates or an administrator's calls,
+may stay out with a reason.
+
 ## Recording a Profile
 
 The order matters, as what the traffic forgets is a slow path in the image:
@@ -74,8 +108,9 @@ The order matters, as what the traffic forgets is a slow path in the image:
 4. only then build an optimized image, or publish the profile
 
 **Record with the garbage collector the image ships with.** The collector is compiled into the image, so the profile of an
-image with another one knows nothing of its code, the write barriers and allocation paths that every method runs. An
-argument such as `--gc` has to be the same for `make native-image-instrumented` and `make native-image`.
+image with another one knows nothing of its code, the write barriers and allocation paths that every method runs.
+`make native-image-instrumented` and `make native-image` both take G1; where you set `G1_REGION_SIZE=`, for the Serial
+collector, set it for both. One profile serves the `-large-heap` image too.
 
 ```bash
 make native-image-instrumented     # an image that counts what it runs; never one to ship
@@ -191,6 +226,10 @@ code is not judged: much of it only handles errors, or runs once at boot. The ga
 nor listed with a reason in `test/profile/known-gaps.txt`, and on an entry there whose names are covered by now. Where two
 classes of a zone share a short name, each is named `<name> of <class>`. The classes judged are the ones of the last build
 here; `LIBS=<directory>` names the jars of another one, which have to be all the jars of an image.
+
+A generated class is known by its name, made of the rule's file, line and metric. A rule whose expression changed in place,
+in a rules overlay or after an upstream sync, keeps its name and passes the gate with the profile of the old expression. Record
+again when such a rule is hot.
 
 `make test-profile` tests the gate, the reader below, and the checks of a profile before it is published, on small made-up
 jars.
@@ -329,7 +368,7 @@ not have is missing: name the jar that has it too.
 
 - **It misses little that is hot for you**: build with the published profile.
 - **It misses your own rules, receivers, queries or storage**: what it names is the list of cases to write. Record those,
-  and build with both profiles.
+  and build with both profiles. Add the bundled rules you changed: the gate knows them by name only.
 - **Your image is another one**, built with another GraalVM version or for a very different mix of traffic: record a
   profile of its own and build with that alone.
 
@@ -406,6 +445,10 @@ profile: pushing the same one again is fine, another one under it is refused. So
 changes, or without the commit it was recorded from, unless `ALLOW_DIRTY=1` says that you want it.
 `registry.sh check <directory>` tells beforehand. `PROFILE_SOURCE=<repository URL>` links the package to its
 repository on GHCR. `localhost:<port>` is spoken to over plain HTTP, to try it out.
+
+On GHCR, a package that a login creates is private, also in a public repository, and only its admin can make it public, on the
+website. One that a workflow creates with its `GITHUB_TOKEN` has the visibility of the repository: let a workflow push the first
+profile, and push the later ones from your machine.
 
 ### The Skill
 

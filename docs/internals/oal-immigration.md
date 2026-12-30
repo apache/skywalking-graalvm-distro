@@ -60,7 +60,7 @@ whether the overlay added it), `CompiledRules.oalScripts()` and `CompiledRules.o
 - Builders: `org.apache.skywalking.oap.server.core.source.oal.rt.metrics.builder.*MetricsBuilder`
 - Dispatchers: `org.apache.skywalking.oap.server.core.source.oal.rt.dispatcher.[catalog]*Dispatcher`
 
-The OAL-internal scans (`MetricsHolder`, `DefaultMetricsFunctionRegistry`, `FilterMatchers`) run inside the engine
+The OAL-internal scans (`MetricsHolder`, `FilterMatchers`) run inside the engine
 during `engine.start()`, so only at build time.
 
 ---

@@ -39,8 +39,8 @@ A fork of the distro is a project of its own too: it finds the distro in `.`, ma
 
 Then find out how the project builds its image: its `RULES_OVERLAY`, `M2_REPO`, `GRAAL_HOME`, image name and storage.
 They are in its build script or CI. Pass the same ones below. A profile needs Oracle GraalVM: if the project builds
-with GraalVM Community, say so and stop. Note the garbage collector it builds with too (`--gc` in the native image's
-arguments): the image that records has to have the same one, as the collector is compiled into the image.
+with GraalVM Community, say so and stop. Note the garbage collector it builds with too (`G1_REGION_SIZE`, or `--gc` in the
+native image's arguments): the image that records has to have the same one, as the collector is compiled into the image.
 
 ## 2. What does the published profile miss?
 
@@ -387,6 +387,10 @@ again from a commit, and set `ALLOW_DIRTY=1` only when the user says so. A times
 Give the user the timestamp and the digest it printed. A build pulls it by either tag, and names it in its record and
 label once it was pulled. Never push to the distro's own repository from another project.
 
+**A new package on GHCR** is private when a login creates it, whatever the repository is, and only its admin can change that, on
+the website. One that a workflow creates with its `GITHUB_TOKEN` has the visibility of the repository. So for a public
+one let a workflow run `registry.sh push` once, on a branch you delete afterwards; later pushes come from the machine.
+
 ---
 
 ## Only in the distro's own repository
@@ -421,8 +425,7 @@ REGISTRY_USER=$(gh api user -q .login) REGISTRY_TOKEN=$(gh auth token) test/prof
 make fetch-profile     # as every build does, without a login: has to print the new timestamp
 ```
 
-Give the user the timestamp and the digest. When the push works and `make fetch-profile` does not, the package is private, as a
-new one may be: an owner makes it public in its settings on GitHub.
+Give the user the timestamp and the digest.
 
 - `latest` was a mistake: `make fetch-profile PROFILE_TAG=<earlier timestamp>`, then push `test/profile/target/fetched`: only `latest` moves.
 - To repeat a build, read the timestamp from its log or its image label, and fetch that tag.

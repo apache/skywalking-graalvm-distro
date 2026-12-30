@@ -27,16 +27,15 @@ Two test-based mechanisms detect upstream drift:
 
 ```bash
 # 1. Run staleness tests
-JAVA_HOME=/Users/wusheng/.sdkman/candidates/java/25-graal \
-  mvn -pl oap-graalvm-server test \
-  -Dtest="ReplacementClassStalenessTest,PrecompiledYamlStalenessTest"
+make init-skywalking && make compile
+./mvnw -pl oap-graalvm-server test -Dtest="ReplacementClassStalenessTest,PrecompiledYamlStalenessTest"
 
 # 2. If tests fail, review changed upstream files and update replacements
 # 3. Update SHA-256 hashes:
 shasum -a 256 skywalking/oap-server/path/to/changed/Source.java
 
 # 4. Full build to verify
-JAVA_HOME=/Users/wusheng/.sdkman/candidates/java/25-graal make build-distro
+make build-distro
 ```
 
 ## Complete Replacement Inventory
@@ -123,15 +122,16 @@ The v2 upstream migration removed many v1 files; remaining replacements cover:
 
 ## Verification Tests
 
-All tests live in `oap-graalvm-server/src/test/`:
+All tests live in `oap-graalvm-server/src/test/`, the precompiler's in `build-tools/precompiler/src/test/`:
 
 | Test | What It Verifies |
 |---|---|
 | `ReplacementClassStalenessTest` | SHA-256 of all tracked upstream sources |
 | `PrecompiledYamlStalenessTest` | SHA-256 of ~116 YAML rule files |
 | `PrecompiledRegistrationTest` | Annotation-scan manifests match live Guava ClassPath scans; all OAL/MAL/LAL classes of the rule registry loadable |
-| 73 MAL comparison tests | Dual-path: fresh v2 compilation vs pre-compiled class |
-| 5 LAL pre-compilation tests | Pre-compiled LAL classes load from the rule registry |
+| MAL comparison tests (`mal/`, one per rule file but the six of iOS and the mini programs) | Dual-path: fresh v2 compilation vs pre-compiled class |
+| `LAL*Test`, `LalRuntimeTypeParityTest` | Pre-compiled LAL classes load from the rule registry, with upstream's input and output types |
+| `TALRecordedTraceComparisonTest`, `NativeTALComparisonTest`, `TALPrecompiledRuleTest` | TAL rules: fresh compile vs pre-compiled class, coordinates and created metrics |
 | `RegistryParityTest` (precompiler) | The rule registry holds what upstream's loaders read from every bundled file, and the classes the build manifests record; its hierarchy is what upstream's `HierarchyDefinitionService` builds over the staged file, and each matcher decides upstream's hierarchy test pairs as a fresh compile does |
 
 ## Adding a New Replacement
