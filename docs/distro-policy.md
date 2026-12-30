@@ -321,7 +321,7 @@ All five DSL compilers (OAL/MAL/LAL/TAL/Hierarchy) use ANTLR4 + Javassist v2 eng
 - `log4j2-reflect-config.json` for Log4j2 plugin classes; console-only `log4j2.xml` with `SW_LOG_LEVEL` env var
 - gRPC/Netty/Protobuf/Armeria via GraalVM reachability metadata repository, plus the hand-kept files in `oap-graalvm-native/src/main/resources/META-INF/native-image/` (`HandKeptNativeMetadataTest` checks that the SkyWalking classes they name exist)
 - Auto-scanned reflection metadata: Armeria HTTP handlers (~39, incl. admin-server/status/inspect/ui-management/dsl-debugging/trace-pairing-debugging), GraphQL resolvers (~33), GraphQL types (~225), config classes (66)
-- Always optimized with a recorded profile (PGO), which CI fetches for every build; two images, one with `-large-heap` for heaps above 32 GB. See [Building with a Recorded Profile](native-profile.md)
+- Always optimized with a recorded profile (PGO), which CI fetches for the images it publishes and tests (the one of its rules overlay job, which only checks the rules, has none); two images, one with `-large-heap` for heaps above 32 GB. See [Building with a Recorded Profile](native-profile.md)
 - Native binary: ~265MB, boots to full module init with all HTTP endpoints functional
 
 ### Native Distro Packaging
@@ -335,8 +335,9 @@ All five DSL compilers (OAL/MAL/LAL/TAL/Hierarchy) use ANTLR4 + Javassist v2 eng
 CI runs the native image through the e2e cases of [`.github/E2E-CASES.md`](https://github.com/apache/skywalking-graalvm-distro/blob/main/.github/E2E-CASES.md):
 receivers, query APIs, alarms, the storages, and clusters of two nodes on Kubernetes. What none of them covers:
 
-- the Kafka fetcher, the browser, CLR and eBPF receivers, and the streaming queries. The traffic of
-  [`test/profile`](native-profile.md) sends to them, when a profile is recorded and with `make check-native-image`
+- the Kafka fetcher, and the browser, CLR and eBPF receivers. The traffic of [`test/profile`](native-profile.md) sends to
+  them, when a profile is recorded and with `make check-native-image`
+- the on-demand Pod logs, in GraphQL and as a stream
 - a change of the dynamic configuration in a Kubernetes ConfigMap
 - the Cilium fetcher, which has never run in the native image
 - a benchmark of the current images against the JVM: `benchmark/` has the one of 0.1.0-rc1

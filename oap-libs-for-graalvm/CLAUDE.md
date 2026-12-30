@@ -129,7 +129,7 @@ All tests live in `oap-graalvm-server/src/test/`, the precompiler's in `build-to
 | `ReplacementClassStalenessTest` | SHA-256 of all tracked upstream sources |
 | `PrecompiledYamlStalenessTest` | SHA-256 of ~116 YAML rule files |
 | `PrecompiledRegistrationTest` | Annotation-scan manifests match live Guava ClassPath scans; all OAL/MAL/LAL classes of the rule registry loadable |
-| MAL comparison tests (`mal/`, one per rule file) | Dual-path: fresh v2 compilation vs pre-compiled class |
+| MAL comparison tests (`mal/`, one per rule file but the six of iOS and the mini programs) | Dual-path: fresh v2 compilation vs pre-compiled class |
 | `LAL*Test`, `LalRuntimeTypeParityTest` | Pre-compiled LAL classes load from the rule registry, with upstream's input and output types |
 | `TALRecordedTraceComparisonTest`, `NativeTALComparisonTest`, `TALPrecompiledRuleTest` | TAL rules: fresh compile vs pre-compiled class, coordinates and created metrics |
 | `RegistryParityTest` (precompiler) | The rule registry holds what upstream's loaders read from every bundled file, and the classes the build manifests record; its hierarchy is what upstream's `HierarchyDefinitionService` builds over the staged file, and each matcher decides upstream's hierarchy test pairs as a fresh compile does |

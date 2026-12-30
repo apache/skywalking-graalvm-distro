@@ -36,8 +36,9 @@ The profile tells it both. The same source under the same load:
 (Access logs of a mesh with 2,000 services, 10,000 a second, stored in BanyanDB, which is one of the loads the profile was
 recorded with; G1, `-Xmx20g` with about 15% of it in use, amd64; one run of four minutes each.)
 
-It costs a download of 10 MB. The build takes no longer, and no recording is needed unless your rules or modules add hot code
-that the published profile does not know.
+It costs a download of 10 MB, and the build takes no longer. The published profile is enough as long as it knows your hot
+code. Rules and modules of your own, a module that is off by default, or very different traffic can need a recording:
+[In a Project of Your Own](#in-a-project-of-your-own) shows how to find out.
 
 Build without one only to see whether a change compiles, boots and answers. `make native-image` then says `native profile:
 none`, and so does the label of the Docker image. Neither deploy such an image nor measure with it: it is slower than the same
@@ -226,6 +227,10 @@ nor listed with a reason in `test/profile/known-gaps.txt`, and on an entry there
 classes of a zone share a short name, each is named `<name> of <class>`. The classes judged are the ones of the last build
 here; `LIBS=<directory>` names the jars of another one, which have to be all the jars of an image.
 
+A generated class is known by its name, made of the rule's file, line and metric. A rule whose expression changed in place,
+in a rules overlay or after an upstream sync, keeps its name and passes the gate with the profile of the old expression. Record
+again when such a rule is hot.
+
 `make test-profile` tests the gate, the reader below, and the checks of a profile before it is published, on small made-up
 jars.
 
@@ -363,7 +368,7 @@ not have is missing: name the jar that has it too.
 
 - **It misses little that is hot for you**: build with the published profile.
 - **It misses your own rules, receivers, queries or storage**: what it names is the list of cases to write. Record those,
-  and build with both profiles.
+  and build with both profiles. Add the bundled rules you changed: the gate knows them by name only.
 - **Your image is another one**, built with another GraalVM version or for a very different mix of traffic: record a
   profile of its own and build with that alone.
 

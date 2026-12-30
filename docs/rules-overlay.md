@@ -206,9 +206,10 @@ make -C "$DISTRO" docker-native
   same time with different overlays each need their own.
 - Each build restages the rules from scratch: a build without `RULES_OVERLAY` leaves nothing of an earlier overlay.
 - **Always build with a recorded profile**: without one the image [runs slower](native-profile.md#always-build-with-a-profile).
-  The published profile knows the bundled rules, not yours, which are then compiled as code that seldom runs. `make
-  profile-coverage` names what it misses, and a recording of your own adds it:
-  [In a Project of Your Own](native-profile.md#in-a-project-of-your-own).
+  The published profile knows the bundled rules, not yours, which are then compiled as code that seldom runs. After a build
+  with the overlay, `make -C "$DISTRO" profile-coverage PGO_PROFILE="$DISTRO/test/profile/target/fetched/oap.iprof"` names
+  the added rules it misses, but not the changed ones: a bundled rule with another expression in the same line keeps its
+  name. A recording of your own adds both: [In a Project of Your Own](native-profile.md#in-a-project-of-your-own).
 - `LARGE_HEAP=true` builds the image for a [heap above 32 GB](docker-image.md#heap-size).
 - To track a new release of this repository, move the submodule and rebuild. A manifest entry that no longer matches
   the bundled files fails the build and names the entry.

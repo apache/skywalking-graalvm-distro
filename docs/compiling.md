@@ -144,9 +144,10 @@ The binary reads its configuration from the `config/` directory next to it, what
 nothing else: without that directory it fails at once.
 
 It runs on CPUs with all of `x86-64-v3` (AVX2, BMI2, FMA), AES and PCLMULQDQ, such as Intel Haswell, AMD Zen, or later, or
-from ARMv8.1 with AES and PMULL. A virtual machine may hide some of them. `make native-image
-MVN_ARGS=-Dnative.march=<type>` compiles it for others; `native-image -march=list` prints the types. For a type without the
-AES instructions, it encrypts AES-GCM in Java code: 47 MB/s of an amd64 core instead of 3,175, in 16 KB records.
+from ARMv8.1 with AES and PMULL. A virtual machine may hide some of them. For others,
+`make native-image PGO_PROFILE=test/profile/target/fetched/oap.iprof MVN_ARGS=-Dnative.march=<type>` compiles it;
+`native-image -march=list` prints the types. For a type without the AES instructions, it encrypts AES-GCM in Java code:
+47 MB/s of an amd64 core instead of 3,175, in 16 KB records.
 
 #### The Image for Large Heaps
 
@@ -234,9 +235,9 @@ can't be selected or added at runtime. See [Compiling Your Own Rules](rules-over
 The GitHub Actions CI (`.github/workflows/ci.yml`) runs on every pull request, every push to `main` and every release tag:
 
 1. **License header check** — Apache SkyWalking Eyes
-2. **Recorded profile** — fetched once, for all native images of the run
+2. **Recorded profile** — fetched once, for the native images of step 5
 3. **Build & Test** — compile, javadoc, test, build-distro
-4. **Rules overlay** — a native image with rules of its own, built and tested
+4. **Rules overlay** — a native image with rules of its own, built and tested; without a profile, as it only checks the rules
 5. **Native image** — built with the profile on both `amd64` and `arm64` runners; the one for large heaps too, but not for pull
    requests
 6. **E2E tests** — run end-to-end tests against the native image

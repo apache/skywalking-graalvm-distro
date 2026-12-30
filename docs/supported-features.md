@@ -67,7 +67,7 @@ All receivers are included:
 | API | Port | Notes |
 |-----|------|-------|
 | **GraphQL** | 12800 | Primary query API for SkyWalking UI; served by `query-server`, which moves it (with the AI agent conversation API and `/status/config/ttl`) to a port of its own when `SW_QUERY_SERVER_REST_PORT` is set |
-| **Streaming query** | 12800 | Traces (`/query/stream/traces`, `/otlp-traces`) and on-demand Pod logs (`/pod-logs`) as JSON lines, on the port of `query-server`; the traces need BanyanDB |
+| **Streaming query** | 12800 | `POST /query/stream/traces` and `/query/stream/otlp-traces`, and with `SW_ENABLE_ON_DEMAND_POD_LOG=true` the on-demand Pod logs of `/query/stream/pod-logs`, as JSON lines on the port of `query-server`; the traces need BanyanDB |
 | **PromQL** | 9090 | Prometheus-compatible query |
 | **LogQL** | 3100 | Loki-compatible log query |
 | **Zipkin** | 9412 | Zipkin v2 query API (disabled by default) |
