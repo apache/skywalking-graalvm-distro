@@ -29,7 +29,7 @@
 
     <artifactId>oap-graalvm-native</artifactId>
     <name>OAP GraalVM Native</name>
-    <description>GraalVM native-image build: Feature class, substitutions, and metadata</description>
+    <description>GraalVM native-image build: build arguments, metadata, and the native distribution</description>
 
     <properties>
         <!-- Of an architecture without a profile below: any of its CPUs -->
@@ -40,12 +40,6 @@
         <dependency>
             <groupId>org.apache.skywalking</groupId>
             <artifactId>oap-graalvm-server</artifactId>
-            <exclusions>
-                <exclusion>
-                    <groupId>org.apache.groovy</groupId>
-                    <artifactId>groovy</artifactId>
-                </exclusion>
-            </exclusions>
         </dependency>
         <dependency>
             <groupId>org.graalvm.sdk</groupId>

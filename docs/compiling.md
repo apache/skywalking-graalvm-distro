@@ -95,15 +95,15 @@ oap-graalvm-server/target/oap-graalvm-jvm-distro.tar.gz                     # ta
 
 ### Running the JVM Distribution Locally
 
-Start BanyanDB, and the OAP server from the distribution built above. Outside Kubernetes it needs `SW_CONFIGURATION=none`:
+Build the distribution, start BanyanDB, and boot the OAP server:
 
 ```bash
-docker compose -f docker/docker-compose.yml up -d --wait banyandb
-SW_STORAGE_BANYANDB_TARGETS=localhost:17912 SW_CONFIGURATION=none \
-  oap-graalvm-server/target/oap-graalvm-jvm-distro/oap-graalvm-jvm-distro/bin/oapService.sh
+make boot
 ```
 
-It runs in the foreground, and logs to `logs/` in the distribution. To stop both, press Ctrl-C and run:
+It starts BanyanDB with Docker Compose, and the OAP with `SW_STORAGE_BANYANDB_TARGETS=localhost:17912` and
+`SW_CONFIGURATION=none`, which it needs outside Kubernetes. The OAP runs in the foreground, and logs to `logs/` in the
+distribution. To stop both, press Ctrl-C and run:
 
 ```bash
 make docker-down
@@ -217,8 +217,9 @@ This starts BanyanDB and the OAP native image together. Ports exposed:
 | `make native-dist` | Build native image and print output path; takes `PGO_PROFILE` as `make native-image` does |
 | `make check-native-image` | Send traffic of every kind to the image `make docker-native` made, and see that it answers |
 | `make clean` | Clean all build artifacts |
-| `make docker-up` | Start what the Compose file has: BanyanDB and the native image `make docker-native` made |
+| `make docker-up` | Start BanyanDB only (for local development) |
 | `make docker-down` | Stop what the Compose file has |
+| `make boot` | Build the JVM distribution, start BanyanDB and boot the OAP server |
 | `make shutdown` | Stop an OAP server started from the JVM distribution |
 | `make verify-rules` | Compile the rules and run the tests that check them, without the native image |
 | `make fetch-profile` | Fetch the published profile; `PROFILE_TAG=<timestamp>` an earlier one |

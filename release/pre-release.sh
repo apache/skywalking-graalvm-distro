@@ -24,6 +24,14 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 log()   { echo "===> $*"; }
 error() { echo "ERROR: $*" >&2; exit 1; }
 
+# Replaces a version in every pom.xml of this repository; git lists none of the submodule's.
+replace_version() {
+    git ls-files -- '*pom.xml' | while IFS= read -r pom; do
+        sed -i.bak "s/$1/$2/g" "${pom}"
+        rm "${pom}.bak"
+    done
+}
+
 # ─── Pre-flight checks ──────────────────────────────────────────────────────
 cd "${REPO_ROOT}"
 
@@ -99,15 +107,14 @@ git checkout -b "${RELEASE_BRANCH}"
 
 log "Bumping version to ${RELEASE_VERSION}..."
 
-find "${REPO_ROOT}" -name pom.xml -not -path '*/skywalking/*' \
-    -exec sed -i '' "s/${CURRENT_VERSION}/${RELEASE_VERSION}/g" {} \;
+replace_version "${CURRENT_VERSION}" "${RELEASE_VERSION}"
 
 # Verify the change
 VERIFY_VERSION=$(sed -n 's/.*<version>\(.*\)<\/version>.*/\1/p' "${REPO_ROOT}/pom.xml" | head -1)
 [[ "${VERIFY_VERSION}" == "${RELEASE_VERSION}" ]] || error "Version bump failed. pom.xml shows '${VERIFY_VERSION}'"
 
 log "Committing release version..."
-git add $(find . -name pom.xml -not -path '*/skywalking/*')
+git add -u -- '*pom.xml'
 git commit -m "Release ${RELEASE_VERSION}"
 
 log "Creating tag v${RELEASE_VERSION}..."
@@ -116,14 +123,13 @@ git tag "v${RELEASE_VERSION}"
 # ─── Step 4: Bump to next development version (same branch) ─────────────────
 log "Bumping version to ${NEXT_VERSION} on ${RELEASE_BRANCH}..."
 
-find "${REPO_ROOT}" -name pom.xml -not -path '*/skywalking/*' \
-    -exec sed -i '' "s/${RELEASE_VERSION}/${NEXT_VERSION}/g" {} \;
+replace_version "${RELEASE_VERSION}" "${NEXT_VERSION}"
 
 VERIFY_VERSION=$(sed -n 's/.*<version>\(.*\)<\/version>.*/\1/p' "${REPO_ROOT}/pom.xml" | head -1)
 [[ "${VERIFY_VERSION}" == "${NEXT_VERSION}" ]] || error "Version bump failed. pom.xml shows '${VERIFY_VERSION}'"
 
 log "Committing next development version..."
-git add $(find . -name pom.xml -not -path '*/skywalking/*')
+git add -u -- '*pom.xml'
 git commit -m "Bump version to ${NEXT_VERSION}"
 
 # ─── Step 5: Switch back to main (unchanged) ────────────────────────────────

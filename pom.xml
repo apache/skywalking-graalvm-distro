@@ -484,11 +484,6 @@
             </dependency>
             <dependency>
                 <groupId>org.apache.skywalking</groupId>
-                <artifactId>status-query-for-graalvm</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.apache.skywalking</groupId>
                 <artifactId>server-starter-for-graalvm</artifactId>
                 <version>${project.version}</version>
             </dependency>

@@ -19,13 +19,24 @@ package org.apache.skywalking.oap.server.graalvm.mal;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.apache.skywalking.oap.server.graalvm.CarriedRuleFiles;
+import org.apache.skywalking.oap.server.graalvm.rules.RuleCatalog;
 import org.junit.jupiter.api.Test;
+import org.yaml.snakeyaml.Yaml;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -52,10 +63,12 @@ import static org.junit.jupiter.api.Assertions.fail;
 class PrecompiledYamlStalenessTest {
 
     private static final String PROPS_RESOURCE = "precompiled-yaml-sha256.properties";
+    /** Every file upstream has in the rule directories: {@code ImmigrationScopeTest} holds it to the submodule. */
+    private static final String INVENTORY_RESOURCE = "rule-file-inventory.properties";
 
     @Test
     void allTrackedYamlFilesMatchRecordedSha256() throws Exception {
-        Properties props = loadProperties();
+        Properties props = loadProperties(PROPS_RESOURCE);
         assertTrue(!props.isEmpty(),
             PROPS_RESOURCE + " is empty or not found");
 
@@ -94,10 +107,61 @@ class PrecompiledYamlStalenessTest {
         }
     }
 
-    private Properties loadProperties() throws IOException {
+    @Test
+    void everyRuleFileHasARecordedSha256() throws Exception {
+        final Properties recorded = loadProperties(PROPS_RESOURCE);
+        final List<String> untracked = yamlRuleFiles().filter(file -> !recorded.containsKey(file)).toList();
+        assertEquals(List.of(), untracked, "rule files without a hash in " + PROPS_RESOURCE);
+    }
+
+    @Test
+    void everyMalFileWithRulesHasAComparisonTest() throws Exception {
+        final String tests;
+        try (Stream<Path> sources = Files.list(Path.of("src/test/java", getClass().getPackageName().split("\\.")))) {
+            tests = sources.filter(source -> source.toString().endsWith("Test.java"))
+                .map(PrecompiledYamlStalenessTest::read)
+                .filter(source -> source.contains("@TestFactory") && source.contains("generateComparisonTests("))
+                .collect(Collectors.joining());
+        }
+        final List<String> malDirectories = Stream.concat(RuleCatalog.malRules().stream(), Stream.of(RuleCatalog.ZABBIX_RULES))
+            .map(catalog -> catalog.getDirectory() + "/").toList();
+        final List<String> untested = yamlRuleFiles()
+            .filter(file -> malDirectories.stream().anyMatch(file::startsWith))
+            .filter(file -> !tests.contains('"' + file + '"'))
+            .filter(PrecompiledYamlStalenessTest::hasRules)
+            .toList();
+        assertEquals(List.of(), untested, "MAL rule files no test of this package names");
+    }
+
+    private Stream<String> yamlRuleFiles() throws IOException {
+        final Properties inventory = loadProperties(INVENTORY_RESOURCE);
+        assertFalse(inventory.isEmpty(), INVENTORY_RESOURCE + " is empty or not found");
+        return Stream.concat(inventory.stringPropertyNames().stream(), RuleCatalog.RULE_FILES.stream())
+            .filter(CarriedRuleFiles::isRuleFileName).sorted();
+    }
+
+    /** A file of comments only holds none. */
+    private static boolean hasRules(final String malFile) {
+        try (InputStream is = PrecompiledYamlStalenessTest.class.getClassLoader().getResourceAsStream(malFile)) {
+            assertNotNull(is, "rule file not on the class path: " + malFile);
+            return new Yaml().load(is) != null;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static String read(final Path source) {
+        try {
+            return Files.readString(source);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private Properties loadProperties(final String resource) throws IOException {
         Properties props = new Properties();
         try (InputStream is = getClass().getClassLoader()
-                .getResourceAsStream(PROPS_RESOURCE)) {
+                .getResourceAsStream(resource)) {
             if (is != null) {
                 props.load(is);
             }
