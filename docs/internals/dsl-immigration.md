@@ -6,11 +6,11 @@ SkyWalking OAP uses five DSL compilers that generate Java bytecode at startup vi
 
 | DSL | Purpose | Compiled Interface | Generated Classes |
 |-----|---------|-------------------|-------------------|
-| **OAL** | Metrics aggregation rules | Metrics, Builder, Dispatcher classes | ~620 metrics + ~620 builders + ~45 dispatchers |
-| **MAL** | Meter expression rules | `MalExpression` | ~1250 expression classes |
+| **OAL** | Metrics aggregation rules | Metrics, Builder, Dispatcher classes | ~640 metrics + ~640 builders + ~47 dispatchers |
+| **MAL** | Meter expression rules | `MalExpression` | ~1600 expression classes |
 | **LAL** | Log analysis rules | `LalExpression` | 19 expression classes |
 | **TAL** | Trace analysis rules: OTLP spans and SkyWalking agent segments (`sw-native`) | `TalExpression` | 14 expression classes |
-| **Hierarchy** | Service hierarchy matching | `BiFunction<Service, Service, Boolean>` | ~4 rule classes |
+| **Hierarchy** | Service hierarchy matching | `BiFunction<Service, Service, Boolean>` | 4 rule classes |
 
 All five share the same pipeline (since upstream PR #13723; TAL since 11.1):
 ```
@@ -78,9 +78,9 @@ Rule file sources:
 
 | Source | Path | Files | Rules |
 |--------|------|-------|-------|
-| Agent meter | `meter-analyzer-config/` | 11 | ~147 |
-| OTel metrics | `otel-rules/` | 55 | ~1039 |
-| Log MAL | `log-mal-rules/` | 2 | ~2 |
+| Agent meter | `meter-analyzer-config/` | 14 | ~166 |
+| OTel metrics | `otel-rules/` | 75 | ~1370 |
+| Log MAL | `log-mal-rules/` | 4 | ~4 |
 | Envoy metrics | `envoy-metrics-rules/` | 2 | ~26 |
 | Telegraf | `telegraf-rules/` | 1 | ~20 |
 | Zabbix | `zabbix-rules/` | 1 | ~15 |
@@ -220,7 +220,7 @@ is true, the OAL, MAL, LAL and TAL generators emit a `GateHolder` field per rule
 dispatchers), a `debugHolder()` accessor and `if (holder.isGateOn())` probe call sites. The
 upstream OAP flips the switch in `DSLDebuggingModuleProvider.prepare()`; this distro flips it in
 the precompiler (`DSLDebugCodegenSwitch.enableInjection()` before every generator pass) and sets
-`setContent(...)` on the MAL/LAL generators, so the pre-compiled classes carry the same probes
+`setContent(...)` on the MAL/LAL/TAL generators, so the pre-compiled classes carry the same probes
 and rule text. Nothing is compiled at runtime: the wired-in upstream `dsl-debugging` module only
 adds and removes recorders on the holders. Registration works unchanged — MAL holders are
 published by upstream's receivers through `MalStaticBindingHook`, LAL holders by
@@ -374,7 +374,7 @@ Guava `ClassPath.from()` is used in several places. All replaced with manifest-b
 
 ## MeterSystem Javassist (Unchanged)
 
-`MeterSystem.create()` generates one dynamic meter subclass per metric rule (~1530 for MAL, 28 for TAL) via Javassist. This is separate from MAL DSL compilation and is handled the same as before: run at build time, export `.class` files; at runtime the `MeterSystem` replacement runs upstream's boot `create` with the class of a metric taken from the registry instead of generated: the same duplicate checks, and the metric left uncreated when the storage refuses its shape or its streams fail.
+`MeterSystem.create()` generates one dynamic meter subclass per metric rule (~1560 for MAL, 28 for TAL) via Javassist. This is separate from MAL DSL compilation and is handled the same as before: run at build time, export `.class` files; at runtime the `MeterSystem` replacement runs upstream's boot `create` with the class of a metric taken from the registry instead of generated: the same duplicate checks, and the metric left uncreated when the storage refuses its shape or its streams fail.
 
 ---
 
@@ -383,7 +383,7 @@ Guava `ClassPath.from()` is used in several places. All replaced with manifest-b
 The engine passes write these under `META-INF/` of the precompiler output directory. The registry and
 `reflect-config.json` are generated from them; the generated jar leaves them out (`maven-jar-plugin` excludes), except
 the `annotation-scan/` manifests the boot reads (one per `AnnotationListener` annotation, `SourceDispatcher.txt`,
-`ISourceDecorator.txt`), `rule-source/` and the `oal/*.oal` scripts.
+`ISourceDecorator.txt`, `FunctionNames.txt`), `rule-source/` and the `oal/*.oal` scripts.
 
 | Manifest | Format | Purpose |
 |---|---|---|
@@ -393,13 +393,13 @@ the `annotation-scan/` manifests the boot reads (one per `AnnotationListener` an
 | `oal-disabled-sources.txt` | Source name per line | OAL disabled sources |
 | `oal-scripts.txt` | Escaped UTF-8 properties (`script.N.define/file/sourcePackage/dispatcherPackage/metrics/dispatchers/disabled`, `excluded`) | What each OAL script generated, and the scripts the rules overlay excluded, for the per-script registry classes |
 | `mal-v2-rules.txt` | Escaped UTF-8 properties (`expression.N.source/line/name/text/class`, `filter.N.source/line/text/class`) | MAL expressions and filters by the coordinates, metric name and text `MetricConvert` passed |
-| `mal-v2-classes.txt` | FQCN per line | MAL expression classes |
+| `mal-v2-classes.txt` | FQCN per line | MAL expression and filter classes, and the companion classes of their closures |
 | `lal-v2-classes.txt` | FQCN per line | LAL expression classes |
 | `lal-v2-rules.txt` | Properties (`rule.N.source/file/line/name/class/inputType/dslSha256/requestedInputType/requestedOutputType`) | LAL rules by `DslSourceRef` coordinates: class, effective input type, and what the class was compiled from |
 | `lal-io-classes.txt` | FQCN per line | `LALSourceTypeProvider`, `LALOutputBuilder` and `LalInputDebugRenderer` implementations, which ServiceLoader instantiates, for reflection |
 | `lal-input-types.txt` | FQCN per line | Every type a LAL rule reads values from (rule input types, each `LALSourceTypeProvider` and `LalInputDebugRenderer` input type, `LogData`), which the reflection metadata walks |
 | `tal-v2-classes.txt` | FQCN per line | TAL expression classes |
-| `tal-v2-rules.txt` | Escaped UTF-8 properties (`rule.N.source/line/name/class/inputType/inputAlias/metricPrefix/dslSha256`, `rule.N.function.K.field/key/type`, `rule.N.metric.M.fullName/function/scopeType/declaredName/buckets/ranks/labelLimit`) | TAL rules by the inputs each class was compiled from, the function objects it is wired with + the metrics each rule creates |
+| `tal-v2-rules.txt` | Escaped UTF-8 properties (`rule.N.source/file/line/name/class/inputType/inputAlias/metricPrefix/dslSha256`, `rule.N.function.K.field/key/type`, `rule.N.metric.M.fullName/function/scopeType/declaredName/buckets/ranks/labelLimit`) | TAL rules by the inputs each class was compiled from, the function objects it is wired with + the metrics each rule creates |
 | `tal-meter-classes.txt` | `name=FQCN` | Meter classes generated for TAL metrics |
 | `tal-io-classes.txt` | FQCN per line | TAL input types, `TALSourceTypeProvider` / `TALFunctionProvider` implementations and helper function classes, for reflection (their methods are listed when the function registry binds) |
 | `hierarchy-v2-classes.txt` | FQCN per line | Hierarchy rule classes |
@@ -414,9 +414,10 @@ the `annotation-scan/` manifests the boot reads (one per `AnnotationListener` an
 
 ## Reflection Config Generation
 
-The precompiler auto-generates `reflect-config.json` from the build manifests:
+The precompiler auto-generates `reflect-config.json`, from the build manifests and from the lists it keeps itself (`NativeImageMetadata`):
 - OAL metrics/dispatchers: constructor-only access
-- MAL/LAL/TAL/Hierarchy expression classes and MAL/TAL meter classes: constructor-only access
+- MAL/LAL/TAL/Hierarchy expression classes and MAL/TAL meter classes: constructor-only access, and for a TAL one its function-object fields, writable
+- Config classes (`module-config-classes.txt`): full access, and each field written through `Field.set` (`module-config-field-set.txt`)
 - Every concrete `StreamData` class: constructor-only access (`RemoteHandleWorker` rebuilds the stream data another OAP node sends with `newInstance()`, of a non-`@Stream` class such as TAL's `PairingFact` too)
 - TAL `PairingFact` and `SpanMetadata`: full access (what a rule's `pairing` / `meta` hand to `toJson()`, which serializes objects through Gson's reflective adapters)
 - The protobuf runtime classes Gson walks when `toJson()` is given a protobuf input (`ByteString` and its subclasses, `AbstractMessage(Lite)`, `GeneratedMessage`, `UnknownFieldSet`, the primitive and lazy lists, `MapField`), so `toJson(span)` returns natively what it returns on the JVM
@@ -444,12 +445,16 @@ MAL v2 closures (tag/forEach/decorate functions) are compiled into companion cla
 | `SourceReceiverImpl` | `server-core-for-graalvm` | Read dispatcher manifests instead of Guava scan |
 | `MeterSystem` | `server-core-for-graalvm` | Meter functions and pre-generated meter classes from the rule registry |
 | `HierarchyDefinitionService` | `server-core-for-graalvm` | Load pre-compiled hierarchy rule classes by name |
+| `LayerExtensionLoader` | `server-core-for-graalvm` | The `layer-extensions.yml` entries from the rule registry; the SPI as upstream |
 | `DSL` (MAL v2), `FilterExpression` | `meter-analyzer-for-graalvm` | Load pre-compiled MalExpression / MalFilter classes by rule coordinates |
 | `DSL` (LAL v2) | `log-analyzer-for-graalvm` | Load pre-compiled LalExpression classes from the rule registry by rule coordinates and compile inputs |
 | `Rules` | `meter-analyzer-for-graalvm` | MAL rule files from the rule registry, selected with upstream's patterns, passed through `RuleSetMerger` |
 | `LALConfigs` | `log-analyzer-for-graalvm` | LAL rule files from the rule registry, passed through `RuleSetMerger` |
 | `TalDSL` | `trace-analyzer-for-graalvm` | Load pre-compiled TalExpression classes from the rule registry, wire their function fields and create their recorded metrics |
 | `TALConfigs` | `trace-analyzer-for-graalvm` | TAL rule files from the rule registry, in the order upstream's loader returned them, passed through `RuleSetMerger` |
+| `ZabbixConfigs` | `zabbix-receiver-for-graalvm` | The Zabbix configs from the rule registry |
+
+The replacements that have nothing to do with rules are in [Distribution Policy](../distro-policy.md#same-fqcn-replacement-classes).
 
 ---
 
@@ -468,6 +473,7 @@ mvn -pl oap-graalvm-server test
 # 4. Full distro build
 make build-distro
 
-# 5. Native image
-make native-image
+# 5. Native image, with the recorded profile
+make fetch-profile
+make native-image PGO_PROFILE=test/profile/target/fetched/oap.iprof
 ```

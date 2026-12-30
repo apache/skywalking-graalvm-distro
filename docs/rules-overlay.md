@@ -184,16 +184,20 @@ make -C "$DISTRO" init-skywalking M2_REPO="$M2"
 # Compile the rules and run the tests that check them, without the native image: the check for CI.
 make -C "$DISTRO" verify-rules RULES_OVERLAY="$RULES" M2_REPO="$M2"
 
-# The native image, on Linux, or cross-compiled for Linux on macOS (in a GraalVM container).
-make -C "$DISTRO" native-image RULES_OVERLAY="$RULES" M2_REPO="$M2"
+# The native image, on Linux with Oracle GraalVM, always with a recorded profile: the published one, or your own.
+make -C "$DISTRO" fetch-profile
+make -C "$DISTRO" native-image RULES_OVERLAY="$RULES" M2_REPO="$M2" \
+    PGO_PROFILE="$DISTRO/test/profile/target/fetched/oap.iprof"
+
+# Or cross-compiled for Linux on macOS, in a container with GraalVM Community: without a profile, to try a change only.
 make -C "$DISTRO" native-image-macos RULES_OVERLAY="$RULES" M2_REPO="$M2"
 
 # The Docker image, from that native image.
 make -C "$DISTRO" docker-native
 ```
 
-- `RULES_OVERLAY` takes effect in every target that compiles: `compile`, `build-distro` (the JVM distribution),
-  `native-image`, `native-image-macos` and `verify-rules`.
+- `RULES_OVERLAY` takes effect in every target that compiles: `compile`, `test`, `build-distro` (the JVM distribution),
+  `native-image`, `native-image-instrumented`, `native-image-macos` and `verify-rules`.
 - `verify-rules` compiles the rules and runs the precompiler's tests and the tests over the compiled rules. It runs
   every overlay MAL rule through its compiled class and through a fresh compile on generated inputs, checks that
   every overlay LAL rule has its class, and holds the read-only rule catalog to upstream's answers over the rules.
@@ -201,8 +205,11 @@ make -C "$DISTRO" docker-native
   into its container. A build installs its compiled rules into the Maven repository it uses, so builds running at the
   same time with different overlays each need their own.
 - Each build restages the rules from scratch: a build without `RULES_OVERLAY` leaves nothing of an earlier overlay.
-- The image can be optimized with a recorded profile, the published one or your own, which knows your rules:
-  [Building with a Recorded Profile](native-profile.md#in-a-project-of-your-own).
+- **Always build with a recorded profile**: without one the image [runs slower](native-profile.md#always-build-with-a-profile).
+  The published profile knows the bundled rules, not yours, which are then compiled as code that seldom runs. `make
+  profile-coverage` names what it misses, and a recording of your own adds it:
+  [In a Project of Your Own](native-profile.md#in-a-project-of-your-own).
+- `LARGE_HEAP=true` builds the image for a [heap above 32 GB](docker-image.md#heap-size).
 - To track a new release of this repository, move the submodule and rebuild. A manifest entry that no longer matches
   the bundled files fails the build and names the entry.
 - This repository's CI does the same with `test/e2e/cases/rules-overlay/rules/`, copied out of the checkout: a MAL, a

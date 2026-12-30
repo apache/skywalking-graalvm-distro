@@ -1,5 +1,8 @@
 # SkyWalking GraalVM Distro Benchmark Case
 
+> Results of March 2026 for 0.1.0-rc1, an image with the Serial collector and without a recorded profile, kept as the record
+> behind the launch blog post. They do not describe the current images.
+
 ## Objective
 
 Verify the blog post claims on startup time and memory footprint reduction.

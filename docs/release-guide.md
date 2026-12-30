@@ -45,6 +45,15 @@ All scripts are in the `release/` directory:
 | `release.sh` | Package, sign, SVN upload, vote email |
 | `post-vote.sh` | After vote passes: SVN move from dist/dev to dist/release |
 
+## Before the Release
+
+On `main`, through a pull request:
+
+- Finish the `## {version}` section of `changes/changes.md`. `pre-release.sh` aborts without it, and the GitHub Release and
+  the website take their text from it.
+- Turn the `(dev)` row of `docs/version-mapping.md` into the row of the release (`| {version} | {upstream} |`), as the tag
+  keeps the page as it is. After the release, add the row of the next development version on top.
+
 ## Automated Release (Recommended)
 
 Run a single command to execute the entire release pipeline:
@@ -137,7 +146,7 @@ The script performs these steps in order:
 | Download Linux | Pull linux-amd64/arm64 tarballs, and their large-heap ones, from GitHub Release | Verifies SHA-512 checksums |
 | GPG sign | Sign all 6 tarballs, generate SHA-512 | Uses `@apache.org` GPG key |
 | SVN upload | Upload all artifacts to Apache dist/dev | Asks for Apache LDAP credentials |
-| Vote email | Generate `[VOTE]` email template | Saved to `release-package/dist/vote-email.txt` |
+| Vote email | Generate `[VOTE]` email template | Saved to `release/release-package/dist/vote-email.txt` |
 
 ## Release Artifacts
 
@@ -152,7 +161,7 @@ apache-skywalking-graalvm-distro-0.1.0-darwin-arm64.tar.gz{,.asc,.sha512}
 vote-email.txt
 ```
 
-These are also uploaded to:
+The tarballs, with their signatures and checksums, are also uploaded to:
 `https://dist.apache.org/repos/dist/dev/skywalking/graalvm-distro/0.1.0/`
 
 ## Vote

@@ -1,34 +1,50 @@
 # Building with a Recorded Profile
 
-GraalVM compiles a native image better when it knows which code runs hot and which way its branches go. An
-instrumented image records that while it runs, into a profile (`.iprof`), and `native-image --pgo` optimizes with it
-(profile-guided optimization, PGO). This repository has what it takes to record such a profile of the OAP server, to
-see what it covers, and to share it. A project that builds its own image from this repository can use the published
-profile, record its own, or both: see [In a Project of Your Own](#in-a-project-of-your-own).
+**Build every image that serves real data with a recorded profile.** The published images are built with one. For an image of
+your own, the published profile is one command away:
 
-## What a Recording Must Cover
+```bash
+make fetch-profile
+make native-image PGO_PROFILE=test/profile/target/fetched/oap.iprof
+```
 
-The compiler spends its effort on the code the profile knows and little or none on the rest, so an OAP is only as good as
-its profile on the paths that see all its data. These are the five, the zone of the [coverage report](#the-coverage-gate)
-that judges each, and what of a project's own code belongs to it:
+An instrumented image records the profile (`.iprof`) while it runs: which code runs hot, and which way its branches go.
+`native-image --pgo` optimizes with it (profile-guided optimization, PGO). This repository has what it takes to record
+such a profile of the OAP server, to see what it covers, and to share it. A project that builds its own image from this
+repository can use the published profile, record its own, or both: see
+[In a Project of Your Own](#in-a-project-of-your-own).
 
-| Hot path | Judged by the zones | Your own code on it |
-|---|---|---|
-| 1. ingest, analysis and processing of traces, logs and metrics | `entry points`, `providers` | a receiver, a fetcher, their handlers |
-| 2. the script engines: LAL, MAL, OAL, TAL | `TAL rules`, `LAL rules`, `MAL expressions`, `OAL dispatchers`, `OAL metrics`, `hierarchy rules`, `meter classes` | the rules an overlay adds or changes |
-| 3. L1 and L2 aggregation, within a node and between nodes | `aggregation and persistence` | a stream processor or worker |
-| 4. persistence in each supported storage | `aggregation and persistence` | the batch DAO or bulk writer of a storage plugin |
-| 5. the query APIs and the DAOs below them | `entry points`, `queries <storage>` | a query handler, the query DAOs of a storage plugin |
+## Always Build with a Profile
 
-What is on one of them needs a case. What is off them, such as the setup, dashboard templates or an administrator's calls,
-may stay out with a reason.
+A JVM optimizes while it runs: its JIT compiler counts what the server does, and compiles the hot code for what it saw. A
+native image is compiled once, before it has run at all, and stays that way. Without a profile the compiler has to guess
+which of the methods run all the time and which once at boot, which way a condition goes, and which of the classes behind an
+interface is called.
 
-## Without a Profile
+In an OAP these guesses are expensive. All its data goes through a small part of the code: the parsers of the protocols, the
+classes generated from the rules, the aggregation, the bulk writers. Much of that is reached through interfaces that
+hundreds of generated classes implement, so the compiler can neither tell the hot part from the rest nor inline across it.
+The profile tells it both. The same source under the same load:
 
-A profile is optional: `make native-image` builds without one. It needs **Oracle GraalVM**. GraalVM Community, which
-`make native-image-macos` runs, has no PGO.
+| | Without a profile | With the profile | |
+|---|---|---|---|
+| CPU | 4.45 cores | 3.50 cores | 21% less |
+| Memory of the process | 5.0 GB | 4.5 GB | 10% less |
+| Writing a round of metrics to the storage | 8.5 s | 6.5 s | 24% less |
+| Size of the binary | 369 MB | 265 MB | 28% less |
 
-## Building with a Published Profile
+(Access logs of a mesh with 2,000 services, 10,000 a second, stored in BanyanDB, which is one of the loads the profile was
+recorded with; G1, `-Xmx20g` with about 15% of it in use, amd64; one run of four minutes each.)
+
+It costs a download of 10 MB. The build takes no longer, and no recording is needed unless your rules or modules add hot code
+that the published profile does not know.
+
+Build without one only to see whether a change compiles, boots and answers. `make native-image` then says `native profile:
+none`, and so does the label of the Docker image. Neither deploy such an image nor measure with it: it is slower than the same
+code has to be. Profiles need **Oracle GraalVM**. GraalVM Community, which `make native-image-macos` runs, has no PGO, so its
+image is one to try a change with.
+
+## Building with the Published Profile
 
 ```bash
 make fetch-profile                                                        # the latest one
@@ -63,6 +79,23 @@ major version of it fails the build (`incompatible with the profile version`), a
 An image built with a profile is compiled at `-O3`, which by default drops top frames, or gives a wrong line, in the
 stack trace of an exception the JVM itself throws, such as a `NullPointerException`. The build keeps these stack traces
 exact, for 3% of the binary's size.
+
+## What a Recording Must Cover
+
+The compiler spends its effort on the code the profile knows and little or none on the rest, so an image is only as good as
+its profile on the paths that see all its data. These are the five, the zone of the [coverage report](#the-coverage-gate)
+that judges each, and what of a project's own code belongs to it:
+
+| Hot path | Judged by the zones | Your own code on it |
+|---|---|---|
+| 1. ingest, analysis and processing of traces, logs and metrics | `entry points`, `providers` | a receiver, a fetcher, their handlers |
+| 2. the script engines: LAL, MAL, OAL, TAL | `TAL rules`, `LAL rules`, `MAL expressions`, `OAL dispatchers`, `OAL metrics`, `hierarchy rules`, `meter classes` | the rules an overlay adds or changes |
+| 3. L1 and L2 aggregation, within a node and between nodes | `aggregation and persistence` | a stream processor or worker |
+| 4. persistence in each supported storage | `aggregation and persistence` | the batch DAO or bulk writer of a storage plugin |
+| 5. the query APIs and the DAOs below them | `entry points`, `queries <storage>` | a query handler, the query DAOs of a storage plugin |
+
+What is on one of them needs a case. What is off them, such as the setup, dashboard templates or an administrator's calls,
+may stay out with a reason.
 
 ## Recording a Profile
 

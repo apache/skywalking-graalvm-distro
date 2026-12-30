@@ -64,8 +64,10 @@ Note these fields:
 
 #### 2. Choose the right mode
 
-- **No tag filters or histograms** → use `generateComparisonTests(yamlPath)` (auto-discovery)
-- **Has tag filters or histograms** → use `generateComparisonTests(yamlPath, input1, input2)` (explicit input)
+- **Start with** `generateComparisonTests(yamlPath)` (auto-discovery): it covers scope labels, the values of `tagEqual` and
+  `histogram()`
+- **When it fails with "both paths returned EMPTY"**, the rule asks for other label or sample values (`tagMatch`,
+  `tagNotEqual`, a filter on the value) → use `generateComparisonTests(yamlPath, input1, input2)` (explicit input)
 
 ### Template (auto-discovery)
 

@@ -7,8 +7,8 @@
 This is a **distribution** of the same Apache SkyWalking OAP server, compiled as a GraalVM
 native image. The observability features are identical. The differences are:
 
-- **Native binary** instead of JVM — faster startup, lower memory
-- **BanyanDB or Elasticsearch / OpenSearch storage** — no H2/MySQL/PostgreSQL support
+- **Native binary** instead of JVM — faster startup, lower memory; [optimized with a recorded profile](native-profile.md#always-build-with-a-profile) in place of a JIT compiler
+- **BanyanDB or Elasticsearch / OpenSearch storage** — no MySQL/PostgreSQL support
 - **Built-in module set** — the modules and providers are chosen at build time; `application.yml` turns each on or off (a `-` selector, e.g. `SW_RECEIVER_PPROF=-`) and picks its provider, as upstream
 - **No runtime code generation** — all DSL compilation happens at build time
 
@@ -20,13 +20,13 @@ Yes. Set `SW_STORAGE=elasticsearch` and `SW_STORAGE_ES_CLUSTER_NODES`; the same 
 upstream. See the [storage settings](configuration.md#storage) and the versions CI runs in
 [Supported Features](supported-features.md#storage). BanyanDB stays the default.
 
-The JDBC storages (H2, MySQL, PostgreSQL) are not included. For those, use the standard upstream SkyWalking
+The JDBC storages (MySQL, PostgreSQL) are not included. For those, use the standard upstream SkyWalking
 distribution.
 
 ### Can I use the standard SkyWalking UI?
 
-Yes. The SkyWalking Booster UI connects to the OAP server via the same GraphQL API
-on port 12800. No changes needed.
+Yes. [Horizon UI](https://github.com/apache/skywalking-horizon-ui), the official UI since SkyWalking 11.0.0, connects to the
+OAP server as to the upstream one: the GraphQL API on port 12800, and the admin API on port 17128.
 
 ### What agents are compatible?
 
@@ -54,7 +54,7 @@ HTTP servers. The native image runs gRPC TLS on the JDK TLS provider instead of 
 ### How do I run in Kubernetes?
 
 1. Deploy BanyanDB (see [BanyanDB docs](https://skywalking.apache.org/docs/skywalking-banyandb/latest/readme/))
-2. Deploy the OAP native image with:
+2. Deploy the OAP native image, of a release that accepts your BanyanDB version, with:
    ```yaml
    env:
      - name: SW_STORAGE_BANYANDB_TARGETS
@@ -94,13 +94,19 @@ See [Alarm documentation](https://skywalking.apache.org/docs/main/next/en/setup/
 
 Check for these common issues:
 
-1. **Storage not reachable**: Ensure `SW_STORAGE_BANYANDB_TARGETS` points to a running BanyanDB, or
+1. **Another BanyanDB version**: `Incompatible BanyanDB server API version` names the ones this OAP accepts. Take the
+   BanyanDB image that `docker/docker-compose.yml` of the same distro version names.
+
+2. **Storage not reachable**: Ensure `SW_STORAGE_BANYANDB_TARGETS` points to a running BanyanDB, or
    `SW_STORAGE_ES_CLUSTER_NODES` to a running Elasticsearch / OpenSearch with `SW_STORAGE=elasticsearch`.
    The OAP server will retry but may fail if the storage is not available during schema installation.
 
-2. **Port conflicts**: The default ports (12800, 11800) may be in use. Check with `netstat` or `ss`.
+3. **Outside Kubernetes**: `listSyncAndWatch failed for ... configmaps` means that the OAP looks for its dynamic
+   configuration in Kubernetes, the default here. Set `SW_CONFIGURATION=none`.
 
-3. **Insufficient memory**: `OutOfMemoryError` in the log means that the heap is too small: raise `-Xmx`. A container
+4. **Port conflicts**: The default ports (12800, 11800) may be in use. Check with `netstat` or `ss`.
+
+5. **Insufficient memory**: `OutOfMemoryError` in the log means that the heap is too small: raise `-Xmx`. A container
    that is killed (`OOMKilled`, exit code 137) has a limit too close to the heap: raise the limit.
 
 ### The boot fails with "no provider found"
@@ -136,17 +142,31 @@ GraalVM is only needed if you want to build from source.
 
 ### What GraalVM version is required for building?
 
-GraalVM 25.6 (JDK 25) with `native-image` installed, the release CI builds with. The Makefile
-picks the newest GraalVM 25.6 under sdkman (`sdk install java 25.6.5.1-graal`), else a GraalVM
-`JAVA_HOME`, and warns when that is another release. `make GRAAL_HOME=<dir>` overrides the pick.
+Oracle GraalVM 25.6 (JDK 25), the release CI builds with. The Makefile picks the newest GraalVM 25.6 under sdkman
+(`sdk install java 25.6.5.1-graal`), else a GraalVM `JAVA_HOME` or `GRAALVM_HOME`, and warns when that is another release.
+`make GRAAL_HOME=<dir>` overrides the pick. GraalVM Community compiles the image too, without a recorded profile and with the
+Serial collector.
+
+### Why do I have to build with a profile?
+
+Because a native image never optimizes itself. A JVM finds its hot code while it runs; the native image keeps what the compiler
+decided before the first run, and without a profile the compiler guesses. The same OAP took 27% more CPU without one. The
+published profile is a small download:
+
+```bash
+make fetch-profile
+make native-image PGO_PROFILE=test/profile/target/fetched/oap.iprof
+```
+
+[Always Build with a Profile](native-profile.md#always-build-with-a-profile) has the measurement, and when to record one of your own.
 
 ### The native image build runs out of memory
 
-The native image build requires ~8GB RAM. Set Maven memory limits:
+It takes 11 to 13 GB at its peak: use a machine, or a Docker Desktop, with 16 GB. The compiler is a process of its own, so
+`MAVEN_OPTS` does not reach it. `NATIVE_IMAGE_OPTIONS` does, and gives it the heap CI's builds have:
 
 ```bash
-export MAVEN_OPTS="-Xmx4g"
-make native-image
+NATIVE_IMAGE_OPTIONS=-J-Xmx13g make native-image PGO_PROFILE=test/profile/target/fetched/oap.iprof
 ```
 
 ### How do I cross-compile for Linux on macOS?
@@ -155,5 +175,6 @@ make native-image
 make native-image-macos
 ```
 
-This runs the native-image build inside a Docker container, producing a Linux binary
-while reusing your host Maven cache.
+This runs the native-image build inside a Docker container, producing a Linux binary while reusing your host Maven cache.
+The container has GraalVM Community, so the binary has no recorded profile and the Serial collector: try a change with it, but
+take the published image, or one built on Linux, to deploy.

@@ -97,6 +97,7 @@
 ### Documentation
 
 - Move the `version-mapping.md` dev row to `0.6.0-SNAPSHOT` and add `0.5.0` → `11.1.0`.
+- **The docs say to always build with the recorded profile, and why** (`native-profile.md`, "Always Build with a Profile"), and every build they describe does. An audit of all pages against the code corrected the rest: the quick start runs an image with the Compose file of the same version, as each OAP accepts certain BanyanDB versions only; the memory and time a native build takes; protocols, hooks, TLS settings and TraceQL options that were missing or wrong; the list of what CI does not cover; the replacement classes, counts and the e2e case list.
 
 ## 0.5.0
 

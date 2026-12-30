@@ -14,7 +14,8 @@ the Elasticsearch variants of cases adopted on BanyanDB: the storage cases cover
 
 ## Implemented
 
-Every case below is in the CI matrix (`.github/workflows/ci.yml`) and runs against the native image.
+Every case below runs in CI (`.github/workflows/ci.yml`) against the native image: in the `e2e` matrix, the rules overlay in a job
+of its own.
 
 | Case | Dir | Modules Tested |
 |------|-----|----------------|
@@ -73,6 +74,7 @@ Every case below is in the CI matrix (`.github/workflows/ci.yml`) and runs again
 | BanyanDB CA Rotation | `banyandb-ca-rotation/` | BanyanDB TLS trust CA rotation (old+new CA, new server cert, new CA only) + storage suite, then rejection of an unrelated CA |
 | Storage Elasticsearch | `storage-elasticsearch/` | Storage suite on Elasticsearch 9 (`SW_STORAGE=elasticsearch`) + upstream's extra Elasticsearch queries |
 | Storage Elasticsearch Sharding | `storage-elasticsearch-sharding/` | The same on Elasticsearch 8 with an index per aggregation function (`SW_STORAGE_ES_LOGIC_SHARDING`) |
+| Storage Elasticsearch Pre-install Check | `storage-elasticsearch-pre-install-check/` | Upstream's `storage/es/pre-install-check` on Elasticsearch 8 with logic sharding: the storage is checked before its install, over the data a stock 11.1.0 OAP left |
 | Storage OpenSearch | `storage-opensearch/` | Storage suite on OpenSearch 3 over HTTPS with mTLS (JKS truststore, PKCS12 keystore) and basic auth |
 | OTLP Traces Native | `otlp-traces-native/` | Native OTLP span storage (`otlpTraceStorage: otlp`), TraceQL `/otlp` datasource, `trace-analyzer` (TAL `otlp-general`: services, topology, metrics, slow statements) |
 | Server Clusters OTLP | `server-clusters-otlp/` | `server-clusters.yml` through TAL `findServerClusterName` in the pre-compiled `otlp-general` rule: an OTel Python confluent-kafka producer (`kafka:9092`) and consumer (`kafka-node:9092`) meet at one `OTLP_VIRTUAL_MQ` broker |
@@ -88,7 +90,7 @@ Every case below is in the CI matrix (`.github/workflows/ci.yml`) and runs again
 | UI Management | `ui-management/` | `ui-management` dashboard-template CRUD over admin-server via `swctl admin ui-template` |
 
 `envoy-ai-gateway/` is implemented but **not in the CI matrix**: it downloads a ~400 MB Ollama model at runtime
-(upstream doesn't run it in CI either). Run it manually.
+(upstream's CI runs it). Run it manually.
 
 ---
 
@@ -103,12 +105,12 @@ Every case below is in the CI matrix (`.github/workflows/ci.yml`) and runs again
 | Async profiling | `profiling/async-profiler/banyandb/` | Standalone | Async-profiler CPU/allocation profiling |
 | Event | `event/banyandb/` | Standalone | Event storage and retrieval |
 | Log analysis | `log/banyandb/` | Standalone | LAL log ingestion, filtering, trace correlation |
-| Menu | `menu/banyandb/` | Standalone | GraphQL menu/dashboard metadata |
 | Meter analysis | `meter/` | Standalone | MAL custom metrics (spring-micrometer, java-agent) |
 | MQE | `mqe/` | Standalone | Metrics Query Engine expressions |
 | PromQL | `promql/` | Standalone | Prometheus-compatible query language |
 | Browser | `browser/` | Standalone | Browser/JS agent tracing |
 | BanyanDB TLS | `storage/banyandb/tls/` | Standalone | TLS-encrypted OAP-to-BanyanDB communication |
+| BanyanDB stages | `storage/banyandb/stages/` | Standalone | Hot/warm/cold data tiering, a BanyanDB liaison with three data nodes |
 
 ## Tier 2 — Auth and TLS variants (Java agent, no extra infra)
 
@@ -136,6 +138,10 @@ Every case below is in the CI matrix (`.github/workflows/ci.yml`) and runs again
 | VM telegraf | `vm/telegraf/` | Standalone | Telegraf | VM metrics via Telegraf |
 | VM node-exporter | `vm/prometheus-node-exporter/` | Standalone | Node Exporter, OTEL Collector | VM metrics via Prometheus |
 | VM zabbix | `vm/zabbix/` | Standalone | Zabbix agent | VM metrics via Zabbix |
+| Windows | `win/` | Standalone | Replayed metrics, OTEL Collector | Windows metrics; `vm-otel-hostmetrics` replays them over OTLP |
+| APISIX monitoring | `apisix/otel-collector/` | Standalone | APISIX, OTEL Collector | API Gateway metrics |
+| ClickHouse monitoring | `clickhouse/clickhouse-prometheus-endpoint/` | Standalone | ClickHouse (x2), Zookeeper, OTEL Collector | Cluster/node metrics |
+| MariaDB monitoring | `mariadb/mariadb-slowsql/` | Standalone | MariaDB, exporter, OTEL Collector, Fluent Bit | Metrics and slow SQL |
 
 ## Tier 4 — Multi-language agents (OAP + BanyanDB + language-specific agent)
 
@@ -169,7 +175,9 @@ Every case below is in the CI matrix (`.github/workflows/ci.yml`) and runs again
 | eBPF continuous profiling | `profiling/ebpf/continuous/banyandb/` | K8s | Rover | Continuous CPU profiling |
 | eBPF network profiling | `profiling/ebpf/network/banyandb/` | K8s | Rover, Nginx | Network socket profiling |
 | eBPF on-CPU profiling | `profiling/ebpf/oncpu/banyandb/` | K8s | Rover | On-CPU flame graph |
-| BanyanDB stages | `banyandb/stages/` | K8s | etcd, 3 BanyanDB data nodes | Hot/warm/cold data tiering |
+| eBPF off-CPU profiling | `profiling/ebpf/offcpu/` | K8s | Rover | Off-CPU flame graph |
+| On-demand Pod logs | `on-demand-pod-log/` | K8s | — | Pod logs, also as a stream (`/query/stream/pod-logs`) |
+| Istio metrics | `istio/metrics/banyandb/` | K8s | Istio, bookinfo | Envoy metrics service |
 
 ## Tier 7 — Zipkin protocol (OAP + BanyanDB + Zipkin services)
 
@@ -192,31 +200,28 @@ case adopted on BanyanDB:
 
 - `storage/mysql/`, `storage/postgres/`
 - `alarm/es/`, `alarm/mysql/`, `alarm/postgres/`
-- `event/es/`, `event/mysql/`, `event/postgres/`
+- `event/es/`, `event/mysql/`
 - `log/es/`, `log/mysql/`, `log/postgres/`
-- `menu/es/`, `menu/mysql/`, `menu/postgres/`
 - `profiling/trace/es/`, `profiling/trace/mysql/`, `profiling/trace/postgres/`
-- `profiling/async-profiler/es/`, `profiling/async-profiler/mysql/`, `profiling/async-profiler/postgres/`
-- `baseline/es/`, `baseline/mysql/`, `baseline/postgres/`
+- `profiling/async-profiler/es/`, `profiling/async-profiler/mysql/`
+- `baseline/es/`
+- `mysql/`, `postgresql/` (monitoring of the two, stored in the same kind of database)
 - `zipkin/es/`, `zipkin/mysql/`, `zipkin/postgres/`
 - `ttl/es/`
 - `otlp-traces/native/es/`, `otlp-traces/native/mysql/`, `ai-agent/{es,mysql,postgres}/` (the BanyanDB variants are adopted)
 - `logql/` (Elasticsearch)
-- `cilium/` (Elasticsearch + K8s)
-- `istio/metrics/`, `istio/als/`, `istio/ambient-als/` (Elasticsearch + K8s)
+- `cilium/`, `rover/process/istio/` (Elasticsearch + K8s)
+- the Elasticsearch variants of `istio/metrics/` and `istio/als/`, and `istio/ambient-als/` (Elasticsearch + K8s)
 
 ## Excluded — wrong cluster mode
 
 - `cluster/zk/banyandb/` (Zookeeper clustering, not supported in this distro)
 - `runtime-rule/*`, `dsl-debugging/{mal,lal-block,lal-statement}` (seed rules through runtime-rule hot-update, unsupported here); `inspect/*` (mounts a rule YAML at runtime)
 - `gateway/` (Zookeeper-based 2-node OAP cluster)
-- `so11y/` upstream variant (etcd-based clustering; the distro ships a standalone `so11y/` case instead)
 - `satellite/native-protocols/` (etcd-based clustering)
 
 ## Excluded — other reasons
 
 - `python/` (requires Kafka for agent reporting)
-- `win/` (Windows-only)
+- `so11y/` upstream variant (it selects rules at boot, `SW_METER_ANALYZER_ACTIVE_FILES`, which this distro refuses; the distro has a `so11y/` case of its own)
 - `airflow/cluster/` (a real Airflow cluster; the distro runs the `airflow/mock` replay instead)
-- `aws/`, `apisix/`, `clickhouse/`, `mysql/`, `postgresql/`, `redis/` (no e2e.yaml or wrong storage)
-- `mariadb/` (MySQL-based storage)

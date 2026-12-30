@@ -46,17 +46,8 @@ docker pull ghcr.io/apache/skywalking-graalvm-distro:<commit-sha>
 
 ### Standalone with BanyanDB
 
-The simplest way is to use the included `docker-compose.yml`, replacing the locally built image
-with the pre-built one:
-
-```bash
-# Clone the repo (for docker-compose.yml and config files only)
-git clone https://github.com/apache/skywalking-graalvm-distro.git
-cd skywalking-graalvm-distro
-
-# Run with pre-built image
-OAP_IMAGE=ghcr.io/apache/skywalking-graalvm-distro:latest docker compose -f docker/docker-compose.yml up
-```
+The simplest way is the included `docker/docker-compose.yml`. Take it from the version of the image, as its BanyanDB is one
+this OAP accepts: see [Quick Start](quick-start.md#option-1-docker-compose-recommended).
 
 `OAP_JAVA_OPTS=-Xmx4g` changes the heap size, 2 GB in that file.
 
@@ -130,7 +121,8 @@ They take more memory for the same data, so use the default image below that. Th
 
 - **Base image**: `debian:bookworm-slim`
 - **Contents**: Native binary (`oap-server`, ~265MB) + `config/` directory
-- **Collector**: G1. The binary is built with a [recorded profile](native-profile.md), which the label
-  `org.apache.skywalking.compiling-policy` names
+- **Collector**: G1
+- **Optimized with a recorded profile**: every published image is, as [without one it would run
+  slower](native-profile.md#always-build-with-a-profile). The label `org.apache.skywalking.compiling-policy` names the profile
 - **Entrypoint**: `./oap-server` with `JAVA_OPTS` forwarded as command-line arguments
 - **No JVM**: The image does not contain a JVM — the binary is a self-contained GraalVM native image

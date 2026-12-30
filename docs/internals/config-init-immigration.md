@@ -76,12 +76,13 @@ call; anything else `Field.set`. No config class is copied to add setters, and t
 package org.apache.skywalking.oap.server.library.util;
 
 public class YamlConfigLoaderUtils {
-    // No VarHandle: setters, and Field.set for a field no setter writes.
-
     // Type-dispatch: check instanceof, delegate to type-specific method
     public static void copyProperties(Object dest, Properties src,
             String moduleName, String providerName)
             throws IllegalAccessException {
+        if (dest == null) {
+            return;
+        }
         if (dest instanceof CoreModuleConfig) {
             copyToCoreModuleConfig((CoreModuleConfig) dest, src, moduleName, providerName);
         } else if (dest instanceof ClusterModuleKubernetesConfig) {
@@ -93,27 +94,24 @@ public class YamlConfigLoaderUtils {
         }
     }
 
-    // Per-type: switch on property name, set via the setter, a field no setter writes via Field.set
+    // Per-type: switch on property name, set via the setter, a field no setter writes via Field.set.
+    // copySettings hands over every property, and logs "setting is not supported" for one the type does not have
     private static void copyToCoreModuleConfig(
             CoreModuleConfig cfg, Properties src,
             String moduleName, String providerName) throws IllegalAccessException {
-        // iterate properties
-        switch (key) {
-            case "role": // upstream gives CoreModuleConfig no setter for it
-                ConfigFieldValues.setByField(cfg, "role", value);
-                break;
-            case "persistentPeriod":
-                cfg.setPersistentPeriod(ConfigFieldValues.intValue(value, "...CoreModuleConfig.persistentPeriod"));
-                break;
-            case "downsampling":
-                ConfigFieldValues.setByField(cfg, "downsampling", value);
-                break;
-            // ... all fields ...
-            default:
-                log.warn("{} setting is not supported in {} provider of {} module",
-                    key, providerName, moduleName);
-                break;
-        }
+        copySettings(src, moduleName, providerName, (key, value) -> {
+            switch (key) {
+                case "role": // upstream gives CoreModuleConfig no setter for it
+                    ConfigFieldValues.setByField(cfg, "role", value);
+                    return true;
+                case "persistentPeriod":
+                    cfg.setPersistentPeriod(ConfigFieldValues.intValue(value, "...CoreModuleConfig.persistentPeriod"));
+                    return true;
+                // ... all fields ...
+                default:
+                    return false;
+            }
+        });
     }
     // ... one method per config type ...
 }
@@ -183,21 +181,23 @@ and `bydb-topn.yml` independently of the standard YAML config loading path. It
 calls `copyProperties()` on nested config objects, so the generated
 `YamlConfigLoaderUtils` must handle all BanyanDB inner classes.
 
-**`loadBaseConfig()`** — reads `bydb.yml`, calls `copyProperties()` 11 times:
+**`loadBaseConfig()`** — reads `bydb.yml`, calls `copyProperties()` 13 times:
 
 | Call target | Type | Handler | Fields |
 |---|---|---|---|
 | `config.getGlobal()` | `Global` | `copyToGlobal()` | 18 (targets, maxBulkSize, flushInterval, ...) |
-| `config.getRecordsNormal()` | `RecordsNormal` | `copyToRecordsNormal()` | 8 (inherited from GroupResource) |
-| `config.getRecordsLog()` | `RecordsLog` | `copyToRecordsLog()` | 8 |
-| `config.getTrace()` | `Trace` | `copyToTrace()` | 8 |
-| `config.getZipkinTrace()` | `ZipkinTrace` | `copyToZipkinTrace()` | 8 |
-| `config.getRecordsBrowserErrorLog()` | `RecordsBrowserErrorLog` | `copyToRecordsBrowserErrorLog()` | 8 |
-| `config.getMetricsMin()` | `MetricsMin` | `copyToMetricsMin()` | 8 |
-| `config.getMetricsHour()` | `MetricsHour` | `copyToMetricsHour()` | 8 |
-| `config.getMetricsDay()` | `MetricsDay` | `copyToMetricsDay()` | 8 |
-| `config.getMetadata()` | `Metadata` | `copyToMetadata()` | 8 |
-| `config.getProperty()` | `Property` | `copyToProperty()` | 8 |
+| `config.getRecordsNormal()` | `RecordsNormal` | `copyToRecordsNormal()` | 9 (inherited from GroupResource) |
+| `config.getRecordsLog()` | `RecordsLog` | `copyToRecordsLog()` | 9 |
+| `config.getTrace()` | `Trace` | `copyToTrace()` | 9 |
+| `config.getZipkinTrace()` | `ZipkinTrace` | `copyToZipkinTrace()` | 9 |
+| `config.getOtlpTrace()` | `OtlpTrace` | `copyToOtlpTrace()` | 9 |
+| `config.getRecordsAIAgent()` | `RecordsAIAgent` | `copyToRecordsAIAgent()` | 9 |
+| `config.getRecordsBrowserErrorLog()` | `RecordsBrowserErrorLog` | `copyToRecordsBrowserErrorLog()` | 9 |
+| `config.getMetricsMin()` | `MetricsMin` | `copyToMetricsMin()` | 9 |
+| `config.getMetricsHour()` | `MetricsHour` | `copyToMetricsHour()` | 9 |
+| `config.getMetricsDay()` | `MetricsDay` | `copyToMetricsDay()` | 9 |
+| `config.getMetadata()` | `Metadata` | `copyToMetadata()` | 9 |
+| `config.getProperty()` | `Property` | `copyToProperty()` | 9 |
 
 **`copyStages()`** — creates warm/cold `Stage` objects, calls `copyProperties()` on each:
 
@@ -206,16 +206,19 @@ calls `copyProperties()` on nested config objects, so the generated
 | warm Stage | `Stage` | `copyToStage()` | 7 (name, nodeSelector, shardNum, segmentInterval, ttl, replicas, close) |
 | cold Stage | `Stage` | `copyToStage()` | 7 |
 
+**`copyPipeline()`** — fills the `TracePipeline` of `Trace`, `ZipkinTrace` and `OtlpTrace` through setters, without
+`copyProperties()`.
+
 **`loadTopNConfig()`** — reads `bydb-topn.yml`, populates `TopN` objects via direct
 setter calls (`topN.setName()`, `topN.setGroupByTagNames()`, etc.). Does NOT call
 `copyProperties()` — no handler needed.
 
 **Class hierarchy note**: All group config classes (`RecordsNormal`, `Trace`,
 `MetricsMin`, etc.) extend `GroupResource`. The generator walks the class hierarchy
-from each subclass up to `GroupResource` and generates setter calls for all 8
+from each subclass up to `GroupResource` and generates setter calls for all 9
 inherited fields (`shardNum`, `segmentInterval`, `ttl`, `replicas`,
 `enableWarmStage`, `enableColdStage`, `defaultQueryStages`,
-`additionalLifecycleStages`). `Trace` doesn't have its own `@Getter @Setter` but
+`additionalLifecycleStages`, `tracePipeline`). `Trace` doesn't have its own `@Getter @Setter` but
 inherits all setters from `GroupResource`.
 
 **`instanceof` ordering**: the dispatch checks a subclass before its superclass (deeper classes first, then by name),

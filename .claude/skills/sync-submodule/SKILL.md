@@ -161,11 +161,11 @@ When upstream adds an e2e case for a new rule set, adopt it if it is compose-onl
 - [ ] Prefer mock/replay style cases (e.g. `airflow/mock`, `banyandb`) over ones that need a real
       product cluster or build an agent from source; those go to the CI matrix only if cheap.
 - [ ] Copy the case to `test/e2e/cases/<name>/` with the distro `oap` service (image
-      `skywalking-oap-native:latest`, `SW_HEALTH_CHECKER/SW_STORAGE_BANYANDB_TARGETS/SW_CONFIGURATION`,
+      `"${OAP_IMAGE:-skywalking-oap-native:latest}"`, `SW_HEALTH_CHECKER/SW_STORAGE_BANYANDB_TARGETS/SW_CONFIGURATION`,
       the `nc 11800` healthcheck) and reference the upstream case files by relative path
       (`../../../../skywalking/test/e2e-v2/cases/<case>/...`) for build contexts, mounted configs and
       `verify.cases.includes` so expectations track upstream automatically.
-- [ ] Add a `.github/workflows/ci.yml` e2e matrix entry.
+- [ ] Add a `.github/workflows/ci.yml` e2e matrix entry, and a row in `.github/E2E-CASES.md`.
 - [ ] Not adoptable: cases that mount rule YAML at runtime (needs runtime compile), `runtime-rule/*`,
       `dsl-debugging/{mal,lal-*}` (seed rules via runtime-rule). `dsl-debugging/{oal,tal-native,tal-otlp}` ARE
       adopted (`test/e2e/cases/dsl-debugging-{oal,tal-native,tal-otlp}`): they debug bundled rules.
@@ -203,7 +203,8 @@ When upstream adds an e2e case for a new rule set, adopt it if it is compose-onl
     `ghcr.io/apache/skywalking/ui` image exists (11.0.0 dropped the bundled UI); see the comment in the env file
   - `SW_E2E_SERVICE_COMMIT` — last commit touching `test/e2e-v2/java-test-service/`
   - `SW_BANYANDB_COMMIT` — match upstream `test/e2e-v2/script/env`
-  - `SW_AGENT_JAVA_COMMIT`, `SW_AGENT_GO_COMMIT` — match upstream
+  - `SW_AGENT_JAVA_COMMIT`, `SW_AGENT_GO_COMMIT`, `SW_CTL_COMMIT`, `SW_KUBERNETES_COMMIT_SHA`, `SW_AI_SESSIONIZER_COMMIT`, `SW_PREDICTOR_COMMIT` — match upstream
+  - The BanyanDB pin is also in `docker/docker-compose.yml` and `benchmark/env`
 - [ ] Add new e2e test cases if upstream added new features with e2e tests
 - [ ] Add new test entries to `.github/workflows/ci.yml` matrix
 
@@ -236,19 +237,29 @@ A guard that fires is the sync's to-do list, not a test to relax.
 
 ```bash
 make compile          # Compile everything
-make test             # Run all 1300+ tests
+make test             # Run all tests
 ```
 
 ## 6. Native Image Verification
 
+Build it as CI does: with Oracle GraalVM, so with G1, and with the recorded profile.
+
 ```bash
-make native-image-macos   # Cross-compile for Linux (on macOS)
-make docker-native        # Build Docker image
-docker tag skywalking-oap-native skywalking-oap-native:latest
+make fetch-profile
+make native-image PGO_PROFILE=test/profile/target/fetched/oap.iprof
+make docker-native        # skywalking-oap-native:latest
 
 # Run e2e smoke test
 e2e run -c test/e2e/cases/simple-java-agent/e2e.yaml
 ```
+
+On macOS, `make native-image-macos` cross-compiles for Linux, but with GraalVM Community: neither G1 nor a profile. It shows
+that a change boots, not what CI ships.
+
+A sync that changed rules, a DSL engine, a receiver, a query protocol or a storage plugin needs a new recording of the profile:
+the published one does not know the new code, which is then compiled as code that seldom runs. See what it misses with
+`make profile-coverage PGO_PROFILE=test/profile/target/fetched/oap.iprof`, and follow the `compiling-policy-build` skill, which
+says when to record again.
 
 Check OAP logs for reflection errors:
 ```bash
@@ -257,8 +268,7 @@ docker logs <container> 2>&1 | grep "ERROR\|NoSuchMethodException\|ClassNotFound
 
 ## 7. Keep Upstream's Skill in Step with the Distro
 
-Upstream's `graalvm-distro-impact` skill describes the distro as a snapshot (its "distro `main` <sha>, <date>"
-line): the replaced classes and their counts, the build-time API the precompiler calls, what the metadata covers by
+Upstream's `graalvm-distro-impact` skill describes the distro as a snapshot (it names the date): the replaced classes and their counts, the build-time API the precompiler calls, what the metadata covers by
 itself, the native build arguments, the module set, and the files of upstream the distro's tests, e2e cases and
 assemblies read. Upstream developers judge every PR with it, so a stale fact misleads each PR after it. When a sync,
 or any distro PR, changes one of these, collect it for an upstream PR that updates the skill (an ordinary

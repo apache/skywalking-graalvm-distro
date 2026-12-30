@@ -28,15 +28,17 @@ JVM distribution reads them from its class path, as upstream (`bin/oapService.sh
 | Module | Removed Providers | Reason |
 |--------|-------------------|--------|
 | **cluster** | zookeeper, consul, etcd, nacos | Only `standalone` and `kubernetes` are included |
-| **storage** | h2, mysql, postgresql | Only `banyandb` and `elasticsearch` (which also serves OpenSearch) are included |
+| **storage** | mysql, postgresql | Only `banyandb` and `elasticsearch` (which also serves OpenSearch) are included |
 | **configuration** | apollo, consul, etcd, nacos, zookeeper, grpc | Only `k8s-configmap` (and `none`) are included |
+| **receiver-runtime-rule** | default | Rules cannot change at runtime: [`graalvm-unsupported-admin`](#graalvm-unsupported-admin) takes its place |
 
 All other modules (receivers, analyzers, query, alarm, exporter, etc.) retain their default providers
-with the same configuration options as upstream.
+with the same configuration options as upstream. One default differs: `SW_CONFIGURATION` is `k8s-configmap` here and
+`none` upstream, so set `SW_CONFIGURATION=none` outside Kubernetes.
 
 ### Optional Modules
 
-Several modules are **disabled by default** (empty selector `:-`). Enable them by setting the
+Several modules are **disabled by default** (their selector is `-`). Enable them by setting the
 corresponding environment variable:
 
 | Module | Enable Via | Default |
@@ -274,7 +276,7 @@ the [TAL grammar](https://skywalking.apache.org/docs/main/next/en/concepts-and-d
 build on a rule upstream would refuse at boot (an unknown layer or input type, a construct or function of another
 input, or conflicting metric shapes). The scripts in upstream's TAL reference and its trace-analyzer practice pages
 (nginx as a one-span proxy, gateway peers, canaries, server clusters by kind) are compiled and run by the distro's own
-pipeline in `TALDocScriptsTest`. `talPath` is not read.
+pipeline in `TALDocScriptsTest`. Setting `talPath` fails the boot.
 
 | Setting | Environment Variable | Default |
 |---------|---------------------|---------|
@@ -638,7 +640,6 @@ stream of JSON lines over HTTP, on the server `query-server` names.
 |---------|---------------------|---------|
 | enableLogTestTool | `SW_QUERY_GRAPHQL_ENABLE_LOG_TEST_TOOL` | `false` (not supported here, see below) |
 | maxQueryComplexity | `SW_QUERY_MAX_QUERY_COMPLEXITY` | `3000` |
-| enableUpdateUITemplate | `SW_ENABLE_UPDATE_UI_TEMPLATE` | `false` |
 | enableOnDemandPodLog | `SW_ENABLE_ON_DEMAND_POD_LOG` | `false` |
 | queryTimeout | `SW_QUERY_GRAPHQL_QUERY_TIMEOUT` | `-1` (milliseconds from the start of the request; `0` no limit, `-1` the server's request timeout) |
 
@@ -708,6 +709,11 @@ Set `SW_QUERY_ZIPKIN=default` to enable.
 | restContextPathZipkin | `SW_TRACEQL_REST_CONTEXT_PATH_ZIPKIN` | `/zipkin` |
 | restContextPathSkywalking | `SW_TRACEQL_REST_CONTEXT_PATH_SKYWALKING` | `/skywalking` |
 | restContextPathOTLP | `SW_TRACEQL_REST_CONTEXT_PATH_OTLP` | `/otlp` |
+| restIdleTimeOut | `SW_TRACEQL_REST_IDLE_TIMEOUT` | `30000` |
+| restAcceptQueueSize | `SW_TRACEQL_REST_QUEUE_SIZE` | `0` |
+| restSSLEnabled | `SW_TRACEQL_REST_SSL_ENABLED` | `false` |
+| restSSLKeyPath | `SW_TRACEQL_REST_SSL_KEY_PATH` | *(empty)* |
+| restSSLCertChainPath | `SW_TRACEQL_REST_SSL_CERT_CHAIN_PATH` | *(empty)* |
 | lookback | `SW_TRACEQL_LOOKBACK` | `86400000` |
 | zipkinTracesListResultTags | `SW_TRACEQL_ZIPKIN_TRACES_LIST_RESULT_TAGS` | `http.method,error` |
 | skywalkingTracesListResultTags | `SW_TRACEQL_SKYWALKING_TRACES_LIST_RESULT_TAGS` | `http.method,http.status_code,rpc.status_code,db.type,db.instance,mq.queue,mq.topic,mq.broker` |
@@ -883,7 +889,7 @@ unmatched. Requires the trace-analyzer module; set it to `-` when trace-analyzer
 
 This distro only, in place of upstream's `receiver-runtime-rule`: serves the read-only MAL/LAL rule catalog
 (`/runtime/rule/list|bundled|status`, `GET /runtime/rule`), answering as upstream does on a node with no runtime rule
-(every rule `BUNDLED`), and answers every runtime-rule mutation with HTTP 501, mounted on admin-server. No settings.
+(every rule it lists is `BUNDLED`), and answers every runtime-rule mutation with HTTP 501, mounted on admin-server. No settings.
 
 ---
 
