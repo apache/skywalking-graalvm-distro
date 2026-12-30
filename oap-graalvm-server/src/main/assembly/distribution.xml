@@ -140,7 +140,6 @@
                 <exclude>org.apache.skywalking:log-analyzer</exclude>
                 <exclude>org.apache.skywalking:trace-analyzer</exclude>
                 <exclude>org.apache.skywalking:skywalking-zabbix-receiver-plugin</exclude>
-                <exclude>org.apache.skywalking:status-query-plugin</exclude>
             </excludes>
         </dependencySet>
     </dependencySets>

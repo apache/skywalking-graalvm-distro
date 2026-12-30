@@ -20,7 +20,7 @@ Two test-based mechanisms detect upstream drift:
    Hashes recorded in `oap-graalvm-server/src/test/resources/replacement-source-sha256.properties`.
    Tracks every replacement's upstream source (21 files, see "Tracking Gaps" below).
 
-2. **`PrecompiledYamlStalenessTest`** — SHA-256 tracks ~116 YAML rule files (MAL, LAL, TAL, ...) consumed
+2. **`PrecompiledYamlStalenessTest`** — SHA-256 tracks all 120 YAML rule files (MAL, LAL, TAL, ...) consumed
    by the precompiler. Hashes recorded in `oap-graalvm-server/src/test/resources/precompiled-yaml-sha256.properties`.
 
 ### After a submodule update
@@ -127,9 +127,9 @@ All tests live in `oap-graalvm-server/src/test/`, the precompiler's in `build-to
 | Test | What It Verifies |
 |---|---|
 | `ReplacementClassStalenessTest` | SHA-256 of all tracked upstream sources |
-| `PrecompiledYamlStalenessTest` | SHA-256 of ~116 YAML rule files |
+| `PrecompiledYamlStalenessTest` | SHA-256 of all 120 YAML rule files |
 | `PrecompiledRegistrationTest` | Annotation-scan manifests match live Guava ClassPath scans; all OAL/MAL/LAL classes of the rule registry loadable |
-| MAL comparison tests (`mal/`, one per rule file but the six of iOS and the mini programs) | Dual-path: fresh v2 compilation vs pre-compiled class |
+| MAL comparison tests (`mal/`, one per rule file, and `MalFilterComparisonTest` for the filters) | Dual-path: fresh v2 compilation vs pre-compiled class |
 | `LAL*Test`, `LalRuntimeTypeParityTest` | Pre-compiled LAL classes load from the rule registry, with upstream's input and output types |
 | `TALRecordedTraceComparisonTest`, `NativeTALComparisonTest`, `TALPrecompiledRuleTest` | TAL rules: fresh compile vs pre-compiled class, coordinates and created metrics |
 | `RegistryParityTest` (precompiler) | The rule registry holds what upstream's loaders read from every bundled file, and the classes the build manifests record; its hierarchy is what upstream's `HierarchyDefinitionService` builds over the staged file, and each matcher decides upstream's hierarchy test pairs as a fresh compile does |

@@ -146,7 +146,8 @@ never trail upstream on bundled rules. Concretely, for each new or changed file:
       `application.yml` lists them.
 - [ ] `rule-file-inventory.properties` (+ section counts) and `precompiled-yaml-sha256.properties` cover it.
 - [ ] A MAL comparison test exists for every new MAL file (auto-discovery mode:
-      `generateComparisonTests("<dir>/<file>.yaml")`); LAL tests for new LAL files.
+      `generateComparisonTests("<dir>/<file>.yaml")`), or `PrecompiledYamlStalenessTest` fails; LAL tests for new
+      LAL files.
 - [ ] `docs/distro-policy.md` counts are refreshed.
 - [ ] It is browsable when its catalog is one the read-only `/runtime/rule` + `/runtime/oal` endpoints serve
       (`otel-rules`, `log-mal-rules`, `telegraf-rules`, `meter-analyzer-config`, `lal`, `oal`; not

@@ -196,7 +196,7 @@ clean:
 
 # Start BanyanDB for local development
 docker-up:
-	docker compose -f docker/docker-compose.yml up -d
+	docker compose -f docker/docker-compose.yml up -d banyandb
 	@echo "Waiting for BanyanDB to be ready..."
 	@until docker compose -f docker/docker-compose.yml exec banyandb sh -c 'nc -nz 127.0.0.1 17912' 2>/dev/null; do sleep 1; done
 	@echo "BanyanDB is ready on localhost:17912"
@@ -299,6 +299,7 @@ native-image-macos: compile
 trace-agent: build-distro docker-up
 	SW_STORAGE_BANYANDB_TARGETS=localhost:17912 \
 	SW_CLUSTER=standalone \
+	SW_CONFIGURATION=none \
 	JAVA_OPTS="-Xms256M -Xmx4096M -agentlib:native-image-agent=config-merge-dir=oap-graalvm-native/src/main/resources/META-INF/native-image/org.apache.skywalking/oap-graalvm-native" \
 	  oap-graalvm-server/target/oap-graalvm-jvm-distro/oap-graalvm-jvm-distro/bin/oapService.sh
 
@@ -313,4 +314,5 @@ docker-native:
 boot: build-distro docker-up
 	SW_STORAGE_BANYANDB_TARGETS=localhost:17912 \
 	SW_CLUSTER=standalone \
+	SW_CONFIGURATION=none \
 	  oap-graalvm-server/target/oap-graalvm-jvm-distro/oap-graalvm-jvm-distro/bin/oapService.sh
