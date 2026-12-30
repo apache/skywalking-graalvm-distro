@@ -241,7 +241,8 @@ The GitHub Actions CI (`.github/workflows/ci.yml`) runs on every pull request, e
    requests
 6. **E2E tests** — run end-to-end tests against the native image
 7. **Docker images** — multi-arch manifests pushed to GHCR, for a release to Docker Hub too; not for pull requests
+8. **GitHub release** — the Linux binaries with their checksums; for a release only
 
-A release tag runs steps 2, 5 and 7 only.
+A release tag leaves out steps 3, 4 and 6.
 
 See [Pre-Built Docker Images](docker-image.md) for using the CI-built images directly.
