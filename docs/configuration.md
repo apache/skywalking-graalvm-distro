@@ -224,6 +224,8 @@ for what each one does:
 | advanced | `SW_STORAGE_ES_ADVANCED` | *(empty)* |
 | logicSharding | `SW_STORAGE_ES_LOGIC_SHARDING` | `false` |
 | enableCustomRouting | `SW_STORAGE_ES_ENABLE_CUSTOM_ROUTING` | `false` |
+| enableMetricsTimeSeries | `SW_STORAGE_ES_ENABLE_METRICS_TIME_SERIES` | `auto` (time series indices for the metrics of a new environment on Elasticsearch 8.5 and later; `true` always, `false` never) |
+| enableTimeSeriesSyntheticId | `SW_STORAGE_ES_ENABLE_TIME_SERIES_SYNTHETIC_ID` | `false` (OAP sets `index.mapping.synthetic_id: false` on Elasticsearch 9.4+) |
 
 As upstream, the queries of whole traces need BanyanDB and are not available on this storage: GraphQL's `queryTraces`
 (`queryBasicTraces` and `queryTrace` work, and `hasQueryTracesV2Support` tells which one to use), the search of TraceQL's

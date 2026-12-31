@@ -28,6 +28,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
+import com.google.common.collect.ImmutableMap;
+import org.apache.skywalking.oap.meter.analyzer.v2.dsl.counter.CounterFunction;
+import org.apache.skywalking.oap.meter.analyzer.v2.dsl.counter.SeriesKey;
+import org.apache.skywalking.oap.meter.analyzer.v2.dsl.counter.SeriesWindows;
 import org.apache.skywalking.oap.server.buildtools.common.ProtobufMessages;
 import org.junit.jupiter.api.Test;
 
@@ -150,6 +154,20 @@ class SilentDropGuardTest {
         final Inherited rebuilt = new Inherited();
         rebuilt.setEnabled(bean.getEnabled());
         assertNull(StateComparison.firstDifference(bean, rebuilt, "bean"), "the setter rebuilds it");
+    }
+
+    @Test
+    void aCounterWindowBuiltLaterIsTheSameStateUntilItHoldsASeries() throws InterruptedException {
+        final SeriesWindows compiled = new SeriesWindows(new CounterFunction[] {CounterFunction.increase("PT1M")});
+        Thread.sleep(5);
+        // Its next cleanup is a clock reading of the constructor, another one for each instance
+        assertNull(StateComparison.firstDifference(compiled,
+            new SeriesWindows(new CounterFunction[] {CounterFunction.increase("PT1M")}), "windows"));
+        assertNotNull(StateComparison.firstDifference(compiled,
+            new SeriesWindows(new CounterFunction[] {CounterFunction.rate("PT1M")}), "windows"), "other functions");
+        compiled.store(new SeriesKey("m", ImmutableMap.of("service", "s")), 1_000L, 1.0);
+        assertNotNull(StateComparison.firstDifference(compiled,
+            new SeriesWindows(new CounterFunction[] {CounterFunction.increase("PT1M")}), "windows"), "a stored series");
     }
 
     @Test
