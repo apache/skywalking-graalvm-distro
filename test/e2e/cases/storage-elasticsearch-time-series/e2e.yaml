@@ -1,0 +1,71 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Storage E2E on Elasticsearch with the metrics in time series indices — native OAP.
+# Reuses upstream verification cases and expected files.
+
+setup:
+  env: compose
+  file: docker-compose.yml
+  timeout: 20m
+  init-system-environment: ../../script/env
+  steps:
+    - name: set PATH
+      command: export PATH=/tmp/skywalking-infra-e2e/bin:$PATH
+    - name: install yq
+      command: bash skywalking/test/e2e-v2/script/prepare/setup-e2e-shell/install.sh yq
+    - name: install swctl
+      command: bash skywalking/test/e2e-v2/script/prepare/setup-e2e-shell/install.sh swctl
+
+trigger:
+  action: http
+  interval: 3s
+  times: -1
+  url: http://${consumer_host}:${consumer_9092}/users
+  method: POST
+  body: '{"id":"123","name":"skywalking"}'
+  headers:
+    "Content-Type": "application/json"
+
+verify:
+  retry:
+    count: 20
+    interval: 10s
+  cases:
+    - includes:
+        - ../../../../skywalking/test/e2e-v2/cases/storage/storage-cases.yaml
+        - ../storage-elasticsearch/es-cases.yaml
+    # As upstream's storage/es/es-time-series. The indices of the metrics with a time bucket in their ID: sw_metrics-all
+    # with logicSharding off, the function tables of OAL (sw_metrics-*) and MAL (sw_meter-*) with it on.
+    - query: |
+        curl -s "http://${es_host}:${es_9200}/sw_metrics-*,sw_meter-*,-sw_metrics-meta-*/_settings?flat_settings=true" \
+          | yq -p json -o yaml '{"index.mode": ([.[].settings."index.mode"] | unique), "index.routing_path": ([.[].settings."index.routing_path" | join(",")] | unique)}'
+      expected: ../../../../skywalking/test/e2e-v2/cases/storage/es/es-time-series/expected/metrics-indices-time-series.yml
+    # The indices of the relation metrics
+    - query: |
+        curl -s "http://${es_host}:${es_9200}/sw_metrics-all-*,sw_*_relation_server_side-*,sw_*_relation_client_side-*/_settings?flat_settings=true" \
+          | yq -p json -o yaml '{"index.mode": ([.[].settings."index.mode"] | unique)}'
+      expected: ../../../../skywalking/test/e2e-v2/cases/storage/es/es-time-series/expected/relation-indices-time-series.yml
+    # The indices of the other metrics: sw_metrics-meta with logicSharding off, sw_service_traffic and the like with it on
+    - query: |
+        curl -s "http://${es_host}:${es_9200}/sw_metrics-meta-*,sw_service_traffic-*/_settings?flat_settings=true" \
+          | yq -p json -o yaml '{"index.mode": ([.[].settings."index.mode"] | unique)}'
+      expected: ../../../../skywalking/test/e2e-v2/cases/storage/es/es-time-series/expected/meta-indices-not-time-series.yml
+    # A point written in more persistence rounds than one keeps one document, overwritten in place
+    - query: |
+        curl -s -H 'Content-Type: application/json' "http://${es_host}:${es_9200}/sw_metrics-*,-sw_metrics-meta-*/_search" \
+          -d '{"size":10000,"version":true,"_source":false,"query":{"bool":{"filter":[{"term":{"metric_table":"service_cpm"}},{"term":{"granularity":"minute"}}]}},"aggs":{"points":{"multi_terms":{"terms":[{"field":"series_id"},{"field":"@timestamp"}]}}}}' \
+          | yq -p json -o yaml '{"documents_per_point": ([.aggregations.points.buckets[].doc_count] | unique), "max_version": ([.hits.hits[]._version] | sort | .[-1])}'
+      expected: ../../../../skywalking/test/e2e-v2/cases/storage/es/es-time-series/expected/point-overwritten-in-place.yml

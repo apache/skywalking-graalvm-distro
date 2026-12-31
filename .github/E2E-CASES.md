@@ -74,6 +74,7 @@ of its own.
 | BanyanDB CA Rotation | `banyandb-ca-rotation/` | BanyanDB TLS trust CA rotation (old+new CA, new server cert, new CA only) + storage suite, then rejection of an unrelated CA |
 | Storage Elasticsearch | `storage-elasticsearch/` | Storage suite on Elasticsearch 9 (`SW_STORAGE=elasticsearch`) + upstream's extra Elasticsearch queries |
 | Storage Elasticsearch Sharding | `storage-elasticsearch-sharding/` | The same on Elasticsearch 8 with an index per aggregation function (`SW_STORAGE_ES_LOGIC_SHARDING`) |
+| Storage Elasticsearch Time Series | `storage-elasticsearch-time-series/` | Upstream's `storage/es/es-time-series` on Elasticsearch 9.6: the metrics in `index.mode: time_series` indices (`enableMetricsTimeSeries: auto`), the other ones in plain indices, a point overwritten in place |
 | Storage Elasticsearch Pre-install Check | `storage-elasticsearch-pre-install-check/` | Upstream's `storage/es/pre-install-check` on Elasticsearch 8 with logic sharding: the storage is checked before its install, over the data a stock 11.1.0 OAP left |
 | Storage OpenSearch | `storage-opensearch/` | Storage suite on OpenSearch 3 over HTTPS with mTLS (JKS truststore, PKCS12 keystore) and basic auth |
 | OTLP Traces Native | `otlp-traces-native/` | Native OTLP span storage (`otlpTraceStorage: otlp`), TraceQL `/otlp` datasource, `trace-analyzer` (TAL `otlp-general`: services, topology, metrics, slow statements) |
@@ -178,6 +179,7 @@ of its own.
 | eBPF off-CPU profiling | `profiling/ebpf/offcpu/` | K8s | Rover | Off-CPU flame graph |
 | On-demand Pod logs | `on-demand-pod-log/` | K8s | — | Pod logs, also as a stream (`/query/stream/pod-logs`) |
 | Istio metrics | `istio/metrics/banyandb/` | K8s | Istio, bookinfo | Envoy metrics service |
+| Envoy Gateway | `envoy-gateway/` | K8s | Envoy Gateway, OTEL Collector | Control plane and data plane metrics and access logs (`ENVOY_GATEWAY_CP`, `ENVOY_GATEWAY`); its rules are pre-compiled and compared in the unit tests |
 
 ## Tier 7 — Zipkin protocol (OAP + BanyanDB + Zipkin services)
 

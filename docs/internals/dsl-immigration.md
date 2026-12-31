@@ -118,6 +118,7 @@ types (in two layers) run one class, the layer being no input of it, as upstream
 | `miniprogram.yaml` | 2 |
 | `envoy-als.yaml` | 3 |
 | `envoy-ai-gateway.yaml` | 2 |
+| `envoy-gateway.yaml` | 1 |
 | `mysql-slowsql.yaml`, `pgsql-slowsql.yaml`, `redis-slowsql.yaml` | 1 each |
 | `mesh-dp.yaml`, `k8s-service.yaml`, `ai-agent.yaml`, `ios-metrickit.yaml` | 1 each |
 

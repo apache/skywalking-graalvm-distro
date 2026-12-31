@@ -2458,6 +2458,12 @@ public class YamlConfigLoaderUtils {
                 case "enableCustomRouting":
                     cfg.setEnableCustomRouting(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.enableCustomRouting"));
                     return true;
+                case "enableMetricsTimeSeries":
+                    cfg.setEnableMetricsTimeSeries(ConfigFieldValues.referenceValue(value, Object.class, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.enableMetricsTimeSeries"));
+                    return true;
+                case "enableTimeSeriesSyntheticId":
+                    cfg.setEnableTimeSeriesSyntheticId(ConfigFieldValues.booleanValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.enableTimeSeriesSyntheticId"));
+                    return true;
                 case "flushInterval":
                     cfg.setFlushInterval(ConfigFieldValues.intValue(value, "org.apache.skywalking.oap.server.storage.plugin.elasticsearch.StorageModuleElasticsearchConfig.flushInterval"));
                     return true;

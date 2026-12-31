@@ -80,13 +80,13 @@ Run all five v2 compilers at build time via their native exposed APIs (`setClass
   the first load, after its define (`oal/disable.oal` at boot, so its disables reach them).
 
 ### MAL
-- `MALClassGenerator` compiles ~1600 MAL expressions from 96 YAML rule files at build time.
+- `MALClassGenerator` compiles ~1720 MAL expressions from 101 YAML rule files at build time.
 - Deterministic class naming via `DslSourceRef` (`{yaml}_L{line}_{metricName}`), the same names the JVM distro generates.
 - Same-FQCN v2 `DSL.java` and `FilterExpression.java` take the pre-compiled `MalExpression` / `MalFilter` of a rule from the rule registry by the coordinates `MetricConvert` passes; Zabbix rules are compiled from upstream's `ZabbixConfigs`, as the Zabbix receiver compiles them.
-- `MeterSystem.create()` also runs at build time → exports ~1560 Javassist meter classes, and 28 more for TAL.
+- `MeterSystem.create()` also runs at build time → exports ~1680 Javassist meter classes, and 28 more for TAL.
 
 ### LAL
-- `LALClassGenerator` compiles 19 LAL rules (12 YAML files) at build time.
+- `LALClassGenerator` compiles 20 LAL rules (13 YAML files) at build time.
 - Deterministic class naming via `DslSourceRef` (`{yaml}_L{line}_{ruleName}`).
 - Same-FQCN v2 `DSL.java` takes the pre-compiled `LalExpression` by source coordinates from the rule registry, which also records each rule's effective input type (upstream routes Envoy HTTP vs TCP access logs by it).
 
@@ -258,17 +258,17 @@ packaged in JARs; no rule file is read as configuration at runtime. Their source
 |---|---|---|---|
 | `oal/*.oal` | 10 | ~640 metrics + ~640 builders + ~47 dispatchers (Javassist) | OAL v2 engine |
 | `meter-analyzer-config/*.yaml` | 14 | ~166 `MalExpression` classes (ANTLR4+Javassist) + meter classes | MAL v2 compiler |
-| `otel-rules/**/*.yaml` | 75 | ~1370 `MalExpression` classes + meter classes | MAL v2 compiler |
+| `otel-rules/**/*.yaml` | 80 | ~1490 `MalExpression` classes + meter classes | MAL v2 compiler |
 | `log-mal-rules/*.yaml` | 4 | ~4 `MalExpression` classes | MAL v2 compiler |
 | `envoy-metrics-rules/*.yaml` | 2 | ~26 `MalExpression` classes + meter classes | MAL v2 compiler |
 | `telegraf-rules/*.yaml` | 1 | ~20 `MalExpression` classes + meter classes | MAL v2 compiler |
 | `zabbix-rules/*.yaml` | 1 | ~15 `MalExpression` classes + meter classes | MAL v2 compiler |
-| `lal/*.yaml` | 12 | 19 `LalExpression` classes (ANTLR4+Javassist) | LAL v2 compiler |
+| `lal/*.yaml` | 13 | 20 `LalExpression` classes (ANTLR4+Javassist) | LAL v2 compiler |
 | `tal/*.yaml` | 9 | 14 `TalExpression` classes (ANTLR4+Javassist) + 28 meter classes | TAL v2 compiler |
 | `hierarchy-definition.yml` | 1 | 4 `BiFunction` hierarchy rule classes | Hierarchy v2 compiler |
 | `layer-extensions.yml` | 1 | the rule registry (no class of its own) | `RegistryGenerator` |
 
-**Total: 130 files** consumed at build time, producing ~1330 OAL classes, ~1600 MAL expression classes, ~1590 meter classes, 19 LAL expression classes, 14 TAL expression classes, and 4 hierarchy rule classes.
+**Total: 136 files** consumed at build time, producing ~1330 OAL classes, ~1720 MAL expression classes, ~1710 meter classes, 20 LAL expression classes, 14 TAL expression classes, and 4 hierarchy rule classes.
 
 The rest of each rule file (metric prefixes, rule names, filters, the hierarchy, layer extensions, Zabbix entities)
 is generated into the static rule registry (`CompiledRules`), the code the replacement loaders read instead of
@@ -298,7 +298,7 @@ All five DSL compilers (OAL/MAL/LAL/TAL/Hierarchy) use ANTLR4 + Javassist v2 eng
 
 **OAL**: OAL v2 engine exports `.class` files (10 defines, ~640 metrics, ~640 builders, ~47 dispatchers). 7 annotation/interface manifests. Same-FQCN `OALEngineLoaderService` registers the classes the rule registry lists.
 
-**MAL**: MAL v2 compiler processes 96 YAML files → ~1600 `MalExpression` classes + ~1560 Javassist meter classes. Deterministic `DslSourceRef` class naming. Same-FQCN v2 `DSL.java` takes pre-compiled classes by source coordinates from the rule registry.
+**MAL**: MAL v2 compiler processes 101 YAML files → ~1720 `MalExpression` classes + ~1680 Javassist meter classes. Deterministic `DslSourceRef` class naming. Same-FQCN v2 `DSL.java` takes pre-compiled classes by source coordinates from the rule registry.
 
 **LAL**: LAL v2 compiler processes 12 YAML files → 19 `LalExpression` classes. Deterministic `DslSourceRef` class naming. Same-FQCN v2 `DSL.java` takes pre-compiled classes by source coordinates from the rule registry.
 

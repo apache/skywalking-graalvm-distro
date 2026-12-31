@@ -56,6 +56,15 @@ final class StateComparison {
     private static final Map<String, Set<String>> COMPARED_VIA_GETTER = Map.of(
         "org.apache.skywalking.oap.meter.analyzer.v2.prometheus.rule.Rule", Set.of("sourcePath"));
 
+    /**
+     * Fields a constructor sets from a clock: two instances built a moment apart differ there, so they are not state a
+     * generator set after construction. Since upstream #14556 a MAL expression class holds a {@code SeriesWindows} per
+     * counter function, built by its field initializer, whose {@code nextCleanup} is the constructor's
+     * {@code System.nanoTime()} plus an interval; its series and functions are still compared.
+     */
+    private static final Map<String, Set<String>> SET_FROM_A_CLOCK = Map.of(
+        "org.apache.skywalking.oap.meter.analyzer.v2.dsl.counter.SeriesWindows", Set.of("nextCleanup"));
+
     /** JDK objects without equals that hold no state. */
     private static final Set<Class<?>> STATELESS = Set.of(Object.class);
 
@@ -212,8 +221,9 @@ final class StateComparison {
                         : path + " (extends " + c.getName() + ", which this comparison cannot read)";
                 }
                 final Set<String> viaGetter = COMPARED_VIA_GETTER.getOrDefault(c.getName(), Set.of());
+                final Set<String> fromAClock = SET_FROM_A_CLOCK.getOrDefault(c.getName(), Set.of());
                 for (final Field field : c.getDeclaredFields()) {
-                    if (Modifier.isStatic(field.getModifiers())) {
+                    if (Modifier.isStatic(field.getModifiers()) || fromAClock.contains(field.getName())) {
                         continue;
                     }
                     final Object left;
